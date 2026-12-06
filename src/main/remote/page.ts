@@ -7,7 +7,7 @@ export const PAGE = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>빛길 원격</title>
 <style>
-body{margin:0;font-family:sans-serif;background:#111318;color:#eee;padding:16px;-webkit-user-select:none;user-select:none}
+body{margin:0;font-family:sans-serif;background:#111318;color:#eee;padding:16px;-webkit-user-select:none;user-select:none;overscroll-behavior-y:contain}
 h1{font-size:18px;margin:0 0 12px}
 .box{background:#1c1f27;border-radius:10px;padding:14px;margin-bottom:14px;line-height:1.7}
 .big{font-size:22px;font-weight:bold}
@@ -15,6 +15,7 @@ h1{font-size:18px;margin:0 0 12px}
 .alarm{display:none;background:#c62828;color:#fff;font-weight:bold;font-size:18px;border-radius:10px;padding:14px;margin-bottom:14px;line-height:1.5}
 .hint{color:#9aa3b5;font-size:14px}
 button{display:block;width:100%;font-size:22px;padding:22px;margin-bottom:14px;border:0;border-radius:12px;color:#fff;background:#2d6cdf}
+button{touch-action:manipulation}button:active:not(:disabled){filter:brightness(1.4)}
 button:disabled{opacity:.35}
 #pv{background:#2f3542;font-size:18px;padding:16px}#def{background:#3a7d44}#au{background:#b26a00;font-size:18px;padding:16px}#bo{background:#8a1c1c}#bo.on{background:#ff3b3b}
 input,select{font-size:22px;width:100%;box-sizing:border-box;padding:10px;margin:8px 0;text-align:center;background:#262a33;color:#eee;border:1px solid #3a404c;border-radius:8px}
@@ -28,7 +29,12 @@ input,select{font-size:22px;width:100%;box-sizing:border-box;padding:10px;margin
 .tabs{display:flex;gap:6px;margin-bottom:10px}.tabs button{margin:0;padding:12px 4px;font-size:15px}
 .tabs button.act{background:#2d6cdf}
 .fid{font-size:34px;font-weight:bold;color:#ffd54a}
-input[type=range]{padding:0;height:44px}
+input[type=range]{-webkit-appearance:none;appearance:none;padding:0;height:44px;background:transparent;border:0}
+input[type=range]::-webkit-slider-runnable-track{height:10px;border-radius:5px;background:#3a404c}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:36px;height:36px;margin-top:-13px;border-radius:50%;background:#2d6cdf;border:3px solid #eee}
+input[type=range]::-moz-range-track{height:10px;border-radius:5px;background:#3a404c}
+input[type=range]::-moz-range-thumb{width:30px;height:30px;border-radius:50%;background:#2d6cdf;border:3px solid #eee}
+.row button.pm{flex:0 0 64px;margin:0;padding:10px 0;font-size:26px;background:#2f3542}
 #cues{margin:6px 0 0;padding-left:28px}#cues li{padding:4px 0;color:#9aa3b5}#cues li.now{color:#ffd54a;font-weight:bold}
 </style></head><body>
 <h1>빛길 원격</h1>
@@ -52,7 +58,8 @@ input[type=range]{padding:0;height:44px}
   <button id="def">기본 조명</button>
   <button id="bo">블랙아웃</button>
   <div id="sent"></div>
-  <div class="box">전체 밝기 <b id="mVal"></b><input id="mRange" type="range" min="0" max="100" step="5"></div>
+  <div class="box">전체 밝기 <b id="mVal"></b>
+    <div class="row"><button id="mDn" class="pm">−</button><input id="mRange" type="range" min="0" max="100" step="5"><button id="mUp" class="pm">＋</button></div></div>
   <div class="box">순서 목록 <b id="lname"></b> <span class="hint">(보기만, 진행은 위 버튼)</span><ol id="cues"></ol></div>
   <button id="toSetup">⚙ 설정 모드 (조명 확인·주소·위치)</button>
 </div>
@@ -156,6 +163,9 @@ $('nx').onclick=function(){ if(st&&st.next&&confirm('"'+st.next+'"(으)로 진�
 $('pv').onclick=function(){ if(st&&st.prev&&confirm('"'+st.prev+'"(으)로 돌아갈까요?\\n실제 조명이 바로 바뀝니다.'))cmd('c=prev') };
 // 전체 밝기: 끄는 동안 0.15초마다 한 번만 보낸다(Wi-Fi 요청 폭주 막기)
 $('mRange').oninput=function(){var v=this.value;$('mVal').textContent=v+'%';if(mT)return;mT=setTimeout(function(){mT=0;cmd('c=master&v='+$('mRange').value)},150)};
+// −/＋: 막대를 끌기 어려울 때 10%씩(막대 스침 사고 없이 정확하게)
+function mStep(d){var v=Math.max(0,Math.min(100,Math.round(st.master*100)+d));$('mRange').value=v;$('mVal').textContent=v+'%';cmd('c=master&v='+v)}
+$('mDn').onclick=function(){if(st)mStep(-10)};$('mUp').onclick=function(){if(st)mStep(10)};
 $('def').onclick=function(){cmd('c=default')};
 $('au').onclick=function(){cmd('c=autoStop')};
 $('bo').onclick=function(){cmd('c=blackout&on='+(st&&st.blackout?0:1))};
@@ -213,7 +223,8 @@ $('swGo').onclick=function(){var f=cur(),o=$('swap').value;if(o&&confirm(f.id+' 
 function ch(c,v){setup({t:'chTest',ch:((c-1+512)%512)+1,value:v===undefined?Number($('chVal').value):v})}
 $('chGo').onclick=function(){ch(Number($('chIn').value)||1,255)};
 $('chPrev').onclick=function(){ch(st.setup.chTest.ch-1)};$('chNext').onclick=function(){ch(st.setup.chTest.ch+1)};
-$('chVal').oninput=function(){ch(st.setup.chTest.ch)};
+var chT=0; // 끄는 동안 0.15초마다 한 번만(전체 밝기 막대와 같게)
+$('chVal').oninput=function(){$('chV').textContent=this.value;if(chT)return;chT=setTimeout(function(){chT=0;if(st.setup.chTest)ch(st.setup.chTest.ch)},150)};
 $('chEnd').onclick=function(){$('chIn').value=st.setup.chTest.ch;setup({t:'chTest',ch:null})};
 
 function drawSetup(){
