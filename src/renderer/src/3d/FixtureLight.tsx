@@ -53,7 +53,7 @@ export function FixtureLight({ fixture: f, type, values, master, venue, selected
   return (
     <group>
       <group position={pos}>
-        <mesh onClick={(e) => { e.stopPropagation(); onSelect(f.id, e.shiftKey || e.ctrlKey) }}>
+        <mesh onClick={(e) => { e.stopPropagation(); if (e.delta <= 5) onSelect(f.id, e.shiftKey || e.ctrlKey) /* 더 끌었으면 화면 돌리기 */ }}>
           <sphereGeometry args={[0.32, 8, 8]} />
           <meshBasicMaterial visible={false} />
         </mesh>

@@ -14,11 +14,12 @@ const COLOR = ['red', 'green', 'blue', 'white']
 
 interface Props {
   show: Show; st: State; selected: string[]; setSelected: (ids: string[]) => void
+  multi: boolean; setMulti: (on: boolean) => void
   /** 빛 위치 찍기: null = 꺼짐, 있으면 켜짐(마지막 결과·되돌리기) */
   aim: Aim | null; setAim: (a: Aim | null) => void
 }
 
-export function FixturePanel({ show, st, selected, setSelected, aim, setAim }: Props) {
+export function FixturePanel({ show, st, selected, setSelected, multi, setMulti, aim, setAim }: Props) {
   const types = new Map(show.fixture_types.map((t) => [t.id, t]))
   const unsaved = aim ? Object.keys(aim.drafts).length : 0
   const [colorName, setColorName] = useState('')
@@ -37,13 +38,16 @@ export function FixturePanel({ show, st, selected, setSelected, aim, setAim }: P
         ))}
         <button onClick={() => setSelected(show.fixtures.map((f) => f.id))}>전체</button>
         <button onClick={() => setSelected([])}>선택 해제</button>
+        <button className={'multi' + (multi ? ' on' : '')} onClick={() => setMulti(!multi)}
+          title="켜 두면 3D 에서 누르는 조명이 하나씩 더해집니다(다시 누르면 빠짐). 고른 순서 = 효과 물결 순서">
+          {multi ? '✓ 여러 개 고르기 켜짐' : '여러 개 고르기'}</button>
       </div>
       <button className="clear" onClick={() => send({ t: 'clearManual', ids: selected })}
         title="손으로 조정한 값을 지우고 씬 페이더 값으로 돌아갑니다(미리보기, [적용] 필요)">
         {selected.length ? '선택 조명 수동 조정 지우기' : '수동 조정 모두 지우기'}
       </button>
       <p className="hint">
-        {selected.length ? `선택: ${selected.join(', ')}` : '3D 화면에서 조명을 누르세요 (Shift·Ctrl+클릭 = 여러 개)'}
+        {selected.length ? `선택: ${selected.join(', ')}` : multi ? '3D 화면에서 조명을 차례로 누르세요(다시 누르면 빠짐, 빈 곳을 눌러도 선택은 그대로)' : '3D 화면에서 조명을 누르세요 ([여러 개 고르기] 또는 Shift·Ctrl+클릭 = 여러 개)'}
       </p>
       {(selected.length > 0 || aim) && <>
         <button className={'aimbtn' + (aim ? ' on' : '')} onClick={() => {
@@ -92,12 +96,13 @@ export function FixturePanel({ show, st, selected, setSelected, aim, setAim }: P
           <div className="palette">
             {colors.map((c) => (
               <button key={c.name} className={'swatch' + (c.mine ? ' mine' : '') + (c === now ? ' on' : '')}
-                title={`${c.name}${c.mine ? ' (내 값, 오른쪽 클릭 = ' + (PALETTE.some((p) => p.name === c.name) ? '기본 값으로)' : '지우기)') : ''} — 누르면 고른 조명 색이 바뀝니다(미리보기, [적용] 필요)`}
+                title={`${c.name}${c.mine ? ' (내 값, 길게 누르기·오른쪽 클릭 = ' + (PALETTE.some((p) => p.name === c.name) ? '기본 값으로)' : '지우기)') : ''} — 누르면 고른 조명 색이 바뀝니다(미리보기, [적용] 필요)`}
                 aria-label={c.name} style={{ background: rgbwToHex(c.rgbw) }} onClick={() => put(c.rgbw)}
                 onContextMenu={c.mine ? (e) => { e.preventDefault(); removeColor(c) } : undefined} />
             ))}
             <input type="color" title="원하는 색 고르기" aria-label="원하는 색 고르기"
               value={rgbwToHex(cur)} onChange={(e) => put(hexToRgbw(e.target.value))} />
+            {colors.some((c) => c.mine) && <p className="hint">점선 테두리 = 내 색. 길게 누르거나 오른쪽 클릭하면 지우기(기본 색 이름이면 기본 값으로)</p>}
             <div className="apply">
               <span className="hint">지금: <b>{now ? now.name : rgbwToHex(cur)}</b></span>
               <input className="name" value={colorName} placeholder="색 이름" maxLength={20} onChange={(e) => setColorName(e.target.value)}

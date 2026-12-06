@@ -27,6 +27,7 @@ export function TopBar({ st, view, setView, onSettings, onPin, onReady, onGuide 
       <button onClick={onReady} title="출력·쇼 파일·기본 조명·PIN·폰 원격을 한 번에 확인">예배 준비 점검</button>
       <button onClick={onGuide} title="처음 쓰는 사람용: 출력 켜기 → 기본 조명 → 순서 진행을 차례로 짚어 줌">따라하기</button>
       <div className="spacer" />
+      <TouchToggle />
       <QualityPicker q={st.quality} />
       <div className="seg">
         <button className={view === 'preview' ? 'act' : ''} onClick={() => setView('preview')} title="3D 화면에 미리보기 값을 보여 줌">미리보기</button>
@@ -42,6 +43,20 @@ export function TopBar({ st, view, setView, onSettings, onPin, onReady, onGuide 
 }
 
 const NAME = { low: '낮음', normal: '보통', high: '높음' } as const
+
+/** 터치 크기: 켜면 버튼·스위치·막대를 손가락 크기로(이 컴퓨터에 저장). 페이지 맨 위 html 에 touch 표시 */
+function TouchToggle() {
+  const [on, setOn] = useState(() => localStorage.getItem('bitgil-touch') === '1')
+  useEffect(() => {
+    document.documentElement.classList.toggle('touch', on)
+    localStorage.setItem('bitgil-touch', on ? '1' : '0')
+  }, [on])
+  return (
+    <label title="터치스크린용: 버튼·스위치·막대를 크게 합니다(오른쪽 패널이 길어짐)">
+      <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} />터치 크기
+    </label>
+  )
+}
 
 /** 화면 품질: 운영 모드에서도 바로 바꿀 수 있고 지금 품질이 항상 보인다. 실제 조명 출력과는 상관없음 */
 function QualityPicker({ q }: { q: State['quality'] }) {

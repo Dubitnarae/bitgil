@@ -34,6 +34,7 @@ export default function App() {
   const [show, setShow] = useState<Show | null>(null)
   const [st, setSt] = useState<State | null>(null)
   const [selected, setSelected] = useState<string[]>([])
+  const [multi, setMulti] = useState(false) // 터치용: 켜면 누르는 조명이 더해짐(Shift·Ctrl+클릭과 같음)
   const [view, setView] = useState<'live' | 'preview'>('preview')
   const [fade, setFade] = useState(2)
   const [monitor, setMonitor] = useState(false)
@@ -74,7 +75,7 @@ export default function App() {
   // 조명 찾기 중: 3D는 실제 출력 화면, 조명을 누르면 그 조명을 켠다
   const finding = st.find !== null
   const onSelect = (id: string, add: boolean) => finding ? send({ t: 'find', id }) :
-    setSelected((s) => (add ? (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]) : [id]))
+    setSelected((s) => (add || multi ?(s.includes(id) ? s.filter((x) => x !== id) : [...s, id]) : [id]))
   const shown = finding ? 'live' : view
   // 미리보기 화면은 전체 밝기·블랙아웃을 빼고 편집 값(+미리보기 페이더)만 보여준다
   const values = shown === 'live' ? st.live : st.previewOut
@@ -90,7 +91,7 @@ export default function App() {
         <div className={'view ' + shown + (pointing ? ' pointing' : '')}>
           <Stage3D show={draft ? { ...drafted, venue: draft.venue } : drafted} mark={draft?.mark} values={values} master={master} selected={finding ? [st.find!] : selected}
             onVenuePick={draft ? (key) => setVenuePick({ key, at: Date.now() }) : undefined}
-            onSelect={onSelect} onClear={() => setSelected([])} quality={st.quality.used}
+            onSelect={onSelect} onClear={() => !multi && setSelected([])} /* 여러 개 고르는 중엔 빗나간 터치로 다 지워지지 않게 */ quality={st.quality.used}
             onPoint={pointing ? (p) => setAim(aimAt(show, st, selected, p, aim!)) : undefined} />
           <span className="viewtag">{st.chTest ? `실제 출력 · 채널 ${st.chTest.ch} 시험 중 (3D는 채널 시험을 안 보여 줌)` : finding ? '실제 출력 · 조명 찾기 중' : shown === 'live' ? '실제 출력' : '미리보기'}</span>
         </div>
@@ -101,7 +102,7 @@ export default function App() {
           {st.editMode && finding && <FindPanel show={show} st={st} selected={selected} />}
           <ScenePanel show={show} st={st} fade={fade} setFade={setFade} selected={selected} thumb={() => (shown === 'preview' ? snapshot3D() : undefined)} />
           <CuePanel show={show} st={st} setFade={setFade} />
-          <FixturePanel show={show} st={st} selected={selected} setSelected={setSelected} aim={aim} setAim={setAim} />
+          <FixturePanel show={show} st={st} selected={selected} setSelected={setSelected} multi={multi} setMulti={setMulti} aim={aim} setAim={setAim} />
           {st.editMode && !finding && <FindPanel show={show} st={st} selected={selected} />}
           {st.editMode && !finding && <ChannelTest st={st} />}
           {st.editMode && <VenuePanel show={show} onDraft={setVenueDraft} pick={venuePick} />}
