@@ -24,6 +24,7 @@
 - 폰 설정 모드: 폰에서 편집 PIN을 넣으면(노트북도 편집 모드가 됨, 설정 `pinEnabled`를 껐으면 PIN 없이) 객석에서 조명 찾기·확인 표시·DMX 주소·위치·방향·조준점·자리 바꾸기·채널 시험을 한다. DMX 선 때문에 노트북을 옮기기 어려워서. 폰에서 누른 것은 노트북 화면에 5초 알림으로 뜬다.
 - 폰·원격 화면의 편집 기능은 **그 기기에서 직접 PIN을 넣었을 때만**(서버 `trustedIps`, 편집 모드가 닫히면 비움). 노트북이 편집 모드여도 다른 기기는 운영 모드 명령만.
 - 원격 전체 화면(`/app/`): 같은 Wi-Fi 다른 노트북 브라우저에서 빛길 화면을 그대로(3D 포함) 쓴다. 화면 파일(out/renderer)을 원격 서버가 내보내고, 연결 스크립트(`remote/page.ts` BRIDGE)가 `window.bitgil` 을 HTTP(`POST /api/이름`, 상태·쇼는 `/app-events` SSE)로 바꾼다. 메인은 IPC와 같은 `api` 함수를 부른다. 파일 고르기 창·드라이버 설치는 원격에서 막음(LOCAL_ONLY). 안전 규칙·편집 모드는 노트북과 똑같이 적용.
+- 원격 지원(`main/support/`, 사용법 `docs/SUPPORT.md`): 위쪽 [원격 지원]으로 현장에서 요청한 동안(최대 1시간)만 Cloudflare 임시 터널(`vendor/cloudflared.exe`, `tools/get-cloudflared.mjs` 가 해시 확인 후 받음)로 여는 **보기·제안 전용** 문. 조작되는 폰 원격 서버는 인터넷에 잇지 않는다. 개발자 화면은 같은 out/renderer + `SUPPORT_BRIDGE`(임시 터널은 SSE 가 안 돼 0.5초 폴링), Claude 는 `/support`. 제안은 `proposal.ts` 의 허락 목록만, 승인 글은 명령에서 만들고, 빛길 노트북의 [적용]으로만 실행(편집 모드 규칙 그대로). 새 명령·상태 값을 더할 때는 허락 목록과 `maskState`(접속 코드·이름 가림)를 같이 본다.
 - 조명 찾기 모드로 실제 조명과 3D 위치·DMX 주소를 하나씩 연결한다.
 - 기능 점검(조명 찾기 안, 편집 모드): 찾는 조명의 채널 값을 바로 바꿔(명령 `findSet`, engine.findSet — 조명 바꾸거나 찾기 끝내면 사라짐) 실물·3D를 비교하고, 조명 종류에 `checked`(같음 표시)·`zoom_wide_at_0`·채널 `locate`를 저장한다.
 - 터치스크린: 위쪽 [터치 크기] 스위치(localStorage `bitgil-touch`, html.touch → style.css 맨 아래)로 버튼·스위치·막대를 손가락 크기로. 조명 선택 [여러 개 고르기](App `multi`, 켜면 빈 곳 눌러도 선택 유지)가 Shift·Ctrl+클릭 대신. 3D 조명은 끌면(delta>5) 안 골라짐. 오른쪽 클릭 기능은 길게 누르기로도 되게 안내. hover 색은 `(hover: hover)` 에서만.

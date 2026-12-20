@@ -8,3 +8,5 @@ settings.json
 *.XHD
 *.xhd
 __pycache__/
+# 원격 지원용(빌드할 때 tools/get-cloudflared.mjs 가 해시를 확인하고 받음)
+vendor/cloudflared*

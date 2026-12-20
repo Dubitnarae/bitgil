@@ -233,3 +233,14 @@ html.touch .fader input { height: 150px; width: 36px; }
 html.touch .fader input::-webkit-slider-runnable-track { width: 8px; height: auto; }
 html.touch .fader input::-webkit-slider-thumb { margin-top: 0; margin-left: -11px; }
 html.touch ::-webkit-scrollbar { width: 16px; height: 16px; }
+/* 원격 지원: 지원 중 띠는 늘 보이고, 창은 화면을 덮지 않는다(블랙아웃은 언제든 한 번에 눌려야 함) */
+.support-bar { display: flex; align-items: center; gap: 10px; padding: 6px 14px; background: #8a4a00; color: #fff; }
+.support { position: fixed; left: 16px; bottom: 150px; width: 400px; max-height: calc(100vh - 340px); overflow: auto; z-index: 20000000; background: #1d2129; border: 1px solid #f80; border-radius: 8px; box-shadow: 0 8px 30px rgba(0,0,0,.6); }
+.support p { line-height: 1.5; margin: 6px 0; overflow-wrap: anywhere; }
+.support input:not([type=checkbox]) { width: 100%; box-sizing: border-box; margin-top: 4px; }
+.support form.apply input { flex: 1; margin: 0; }
+.support-chat { max-height: 300px; overflow: auto; display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.support-chat > div { background: #262b35; border-radius: 6px; padding: 6px 10px; }
+.support-chat > .mine { background: #22384f; }
+.support-chat ul { margin: 6px 0; padding-left: 18px; line-height: 1.5; }
+.support-chat .proposal { border-left: 3px solid #f80; padding-left: 8px; }

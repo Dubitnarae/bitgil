@@ -3,10 +3,10 @@ import { send } from '../api'
 import { useEffect, useRef, useState } from 'react'
 import { smooth, soundFactor, startMic } from '../sound'
 
-interface Props { st: State; view: 'live' | 'preview'; setView: (v: 'live' | 'preview') => void; onSettings: () => void; onPin: (m: 'unlock' | 'set') => void; onReady: () => void; onGuide: () => void }
+interface Props { st: State; view: 'live' | 'preview'; setView: (v: 'live' | 'preview') => void; onSettings: () => void; onPin: (m: 'unlock' | 'set') => void; onReady: () => void; onGuide: () => void; onSupport: () => void }
 
 /** 상단: 블랙아웃·기본 조명·전체 밝기는 바로 LIVE에 반영(안전 규칙의 예외) */
-export function TopBar({ st, view, setView, onSettings, onPin, onReady, onGuide }: Props) {
+export function TopBar({ st, view, setView, onSettings, onPin, onReady, onGuide, onSupport }: Props) {
   return (
     <header className="topbar">
       <strong className="logo">빛길 <small className="dev">v{st.version} · 개발자 KIM YEONGDO</small>
@@ -26,6 +26,7 @@ export function TopBar({ st, view, setView, onSettings, onPin, onReady, onGuide 
       <OutputStatus o={st.output} />
       <button onClick={onReady} title="출력·쇼 파일·기본 조명·PIN·폰 원격을 한 번에 확인">예배 준비 점검</button>
       <button onClick={onGuide} title="처음 쓰는 사람용: 출력 켜기 → 기본 조명 → 순서 진행을 차례로 짚어 줌">따라하기</button>
+      <button onClick={onSupport} title="문제가 생기면 개발자에게 이 화면을 보여 주고 도움을 받습니다">원격 지원</button>
       <div className="spacer" />
       <TouchToggle />
       <QualityPicker q={st.quality} />
@@ -107,7 +108,7 @@ function SoundControl({ sound }: { sound: number | null }) {
   const cfg = useRef({ floor, sens })
   cfg.current = { floor, sens }
   useEffect(() => {
-    if (!on) return
+    if (!on || window.bitgil.supportView) return // 지원하는 개발자 쪽 마이크는 열지 않는다
     let stop: (() => void) | null = null
     let dead = false
     let f = 1

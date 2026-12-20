@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker } from 'electron'
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { mergeScenes, scenesToXhd, xhdToScenes } from './xhd'
 import { overlaps } from '../core/engine/patch'
 import { join } from 'node:path'
@@ -15,10 +16,13 @@ import { listBackups, loadShowFile, parseShow, restoreBackup, saveShowFile } fro
 import { allowedInOperation, canSetPinEnabled, canUnlock, checkPin, EditMode, hashPin, isPin } from './editmode'
 import { randomInt } from 'node:crypto'
 import { lanUrls, startRemote, type PhoneCmd, type PhoneState } from './remote/server'
-import { cpus, totalmem } from 'node:os'
+import { cpus, release, totalmem } from 'node:os'
 import { PRESETS, resolveQuality } from './quality'
 import { checkNow, chooseUpdate, setAutoInstall, startUpdater, update } from './updater'
 import { makeErrorLog } from './errorlog'
+import { makeSupport } from './support/support'
+import { tunnelWith } from './support/tunnel'
+import type { State } from '../renderer/src/api'
 import { makeLastState } from './laststate'
 import { cleanSnapshot, isDark } from '../core/engine/snapshot'
 
@@ -32,15 +36,18 @@ app.on('second-instance', () => {
 })
 
 // 오류 로그: %APPDATA%\빛길\error.log (settings.json 과 같은 폴더)
-const logError = makeErrorLog(join(app.getPath('appData'), '빛길', 'error.log'))
+const errorFile = join(app.getPath('appData'), '빛길', 'error.log')
+const logError = makeErrorLog(errorFile)
 
 // 사용자 쇼 파일은 문서\빛길\show.bitgil.json (없으면 시작 데이터로 시작, 처음 바뀔 때 저장)
 const showDir = join(app.getPath('documents'), '빛길')
 const engine = new Engine(loadShowFile(showDir, join(app.getAppPath(), 'data/starter-show.bitgil.json')))
 let saveError = ''
 
+let showRev = 0 // 원격 지원 화면이 쇼가 바뀐 때만 다시 받게
 /** 쇼(씬 목록)가 바뀌면 파일에 저장하고 화면에 새 쇼를 보낸다 */
 function showChanged() {
+  showRev++
   try {
     saveShowFile(showDir, engine.show)
     saveError = ''
@@ -210,7 +217,7 @@ function endFind() { if (engine.find) engine.setFind(Date.now(), null); engine.s
 
 const quality = () => resolveQuality(settings.quality, cpus().length, totalmem() / 1024 ** 3)
 
-function buildState() {
+function buildState(): State {
   const now = Date.now()
   if (!edit.isOpen(now)) endFind()
   return {
@@ -246,6 +253,7 @@ function buildState() {
     pinSet: !!settings.pinHash,
     pinEnabled: settings.pinEnabled,
     phone: phoneNote,
+    support: support.state(),
     remote: { on: !!remote, code: settings.remoteCode, urls: lanUrls(), error: remoteError, clients: remote?.clients() ?? 0 },
     saveError,
     version: app.getVersion(),
@@ -253,6 +261,26 @@ function buildState() {
     update: { text: update.text, notice: update.notice, on: settings.autoUpdate, lastCheck: settings.lastUpdateCheck }
   }
 }
+
+// 원격 지원: 현장에서 요청한 동안만 인터넷에 여는 보기·제안 전용 문. 조작되는 폰 원격 서버와는 따로다
+const support = makeSupport({
+  openTunnel: tunnelWith(join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'vendor'), 'cloudflared.exe')),
+  appDir: join(__dirname, '../renderer'),
+  state: () => buildState(),
+  show: () => engine.show,
+  showRev: () => showRev,
+  extra: async () => ({
+    windows: release(),
+    dmx_stats: enttec.stats,
+    ports: await listPorts().catch(String),
+    udmx_driver: await checkDriver().catch(String),
+    error_log: (await readFile(errorFile, 'utf-8').catch(() => '')).slice(-64_000).split('\n').slice(-200)
+  }),
+  run: (cmds) => cmds.forEach(runSend),
+  editOpen: () => edit.isOpen(Date.now()),
+  log: logError
+})
+app.on('will-quit', () => support.stop())
 
 // 화면에는 바뀌었을 때만 상태를 보낸다(간격은 화면 품질에 따라 33~100ms). 처음 상태는 화면이 준비되면 직접 가져간다(state:get).
 let lastSent = ''
@@ -386,34 +414,49 @@ api.backupRestore = (name: string) => {
   return ''
 }
 
-api.send = (c: Command) => {
+api.startSupport = (problem: unknown, names: unknown) => support.start(problem, names)
+api.stopSupport = () => support.stop()
+api.supportUrl = () => support.url()
+api.supportSay = (text: unknown) => support.say(text)
+api.supportAnswer = (id: number, yes: unknown) => support.answer(id, yes)
+api.supportSave = async (names: unknown) => {
+  if (!win) return ''
+  const dst = await dialog.showSaveDialog(win, { title: '진단 파일 저장', defaultPath: `빛길 진단 ${new Date().toLocaleDateString('sv')}.json`, filters: [{ name: '진단 파일', extensions: ['json'] }] })
+  if (dst.canceled || !dst.filePath) return ''
   try {
-    const now = Date.now()
-    if (!edit.isOpen(now) && !allowedInOperation(c, engine.show)) return console.warn('운영 모드라 막은 명령', c.t)
-    if (c.t !== 'soundLevel') edit.touch(now) // 마이크 값은 저절로 오므로 편집 모드 10분 닫힘을 미루지 않게
-    if (c.t === 'output') { if (connTest) finishConnTest(now); enttec.setEnabled(c.on); return keepAwake() }
-    if (c.t === 'dmxTest') return startConnTest(c.secs)
-    if (c.t === 'dmxType') { setDmxType(c.type); return saveSettings({ ...settings, dmxType: (settings.dmxType = c.type) }) }
-    if (c.t === 'dmxPort') { serial.setPreferred(c.path); return saveSettings({ ...settings, dmxPort: (settings.dmxPort = c.path) }) }
-    if (c.t === 'remote') { setRemote(c.on); return saveSettings({ ...settings, remoteOn: (settings.remoteOn = c.on) }) }
-    if (c.t === 'remoteNewCode') {
-      saveSettings({ ...settings, remoteCode: (settings.remoteCode = String(randomInt(1_000_000)).padStart(6, '0')) })
-      return setRemote(!!remote) // 다시 열어 옛 코드로 붙어 있던 폰 연결을 끊는다
-    }
-    if (c.t === 'resume') { if (c.on && resumeOffer) engine.restore(resumeOffer.state); resumeOffer = null; return }
-    if (c.t === 'checkUpdate') return checkNow()
-    if (c.t === 'updateChoice') { const skip = chooseUpdate(c.choice); if (skip) saveSettings({ ...settings, skipVersion: (settings.skipVersion = skip) }); return }
-    if (c.t === 'autoUpdate') { setAutoInstall(c.on); return saveSettings({ ...settings, autoUpdate: (settings.autoUpdate = c.on) }) }
-    if (c.t === 'quality') return saveSettings({ ...settings, quality: (settings.quality = c.set) })
-    if (c.t === 'outputOnStart') return saveSettings({ ...settings, outputOnStart: (settings.outputOnStart = c.on) })
-    if (runCommand(engine, c, Date.now()) === 'showChanged') showChanged()
-    if (c.t === 'faderMode') saveSettings({ ...settings, faderMode: (settings.faderMode = c.mode) })
-  } catch (err) { console.error(err) }
+    writeFileSync(dst.filePath, await support.file(names === true), 'utf-8')
+    return `저장했습니다: ${dst.filePath}`
+  } catch (err) { return `저장하지 못했습니다: ${err instanceof Error ? err.message : err}` }
+}
+
+api.send = (c: Command) => { try { runSend(c) } catch (err) { console.error(err) } }
+/** 명령 하나 실행. 안 되면 오류를 던진다 */
+function runSend(c: Command): void {
+  const now = Date.now()
+  if (!edit.isOpen(now) && !allowedInOperation(c, engine.show)) return console.warn('운영 모드라 막은 명령', c.t)
+  if (c.t !== 'soundLevel') edit.touch(now) // 마이크 값은 저절로 오므로 편집 모드 10분 닫힘을 미루지 않게
+  if (c.t === 'output') { if (connTest) finishConnTest(now); enttec.setEnabled(c.on); return keepAwake() }
+  if (c.t === 'dmxTest') return startConnTest(c.secs)
+  if (c.t === 'dmxType') { setDmxType(c.type); return saveSettings({ ...settings, dmxType: (settings.dmxType = c.type) }) }
+  if (c.t === 'dmxPort') { serial.setPreferred(c.path); return saveSettings({ ...settings, dmxPort: (settings.dmxPort = c.path) }) }
+  if (c.t === 'remote') { setRemote(c.on); return saveSettings({ ...settings, remoteOn: (settings.remoteOn = c.on) }) }
+  if (c.t === 'remoteNewCode') {
+    saveSettings({ ...settings, remoteCode: (settings.remoteCode = String(randomInt(1_000_000)).padStart(6, '0')) })
+    return setRemote(!!remote) // 다시 열어 옛 코드로 붙어 있던 폰 연결을 끊는다
+  }
+  if (c.t === 'resume') { if (c.on && resumeOffer) engine.restore(resumeOffer.state); resumeOffer = null; return }
+  if (c.t === 'checkUpdate') return checkNow()
+  if (c.t === 'updateChoice') { const skip = chooseUpdate(c.choice); if (skip) saveSettings({ ...settings, skipVersion: (settings.skipVersion = skip) }); return }
+  if (c.t === 'autoUpdate') { setAutoInstall(c.on); return saveSettings({ ...settings, autoUpdate: (settings.autoUpdate = c.on) }) }
+  if (c.t === 'quality') return saveSettings({ ...settings, quality: (settings.quality = c.set) })
+  if (c.t === 'outputOnStart') return saveSettings({ ...settings, outputOnStart: (settings.outputOnStart = c.on) })
+  if (runCommand(engine, c, Date.now()) === 'showChanged') showChanged()
+  if (c.t === 'faderMode') saveSettings({ ...settings, faderMode: (settings.faderMode = c.mode) })
 }
 ipcMain.handle('api', (_e, name: string, ...args: unknown[]) => api[name]?.(...args))
 ipcMain.on('cmd', (_e, c: Command) => api.send(c))
 // 원격 전체 화면에서 부를 때. 파일 고르기 창이 뜨는 기능·드라이버 설치는 노트북 앞에서만(원격에서는 창이 노트북에 떠서 아무도 못 봄)
-const LOCAL_ONLY = ['udmxInstallDriver', 'xhdImport', 'xhdExport', 'showExport', 'showImport', 'backupRestore']
+const LOCAL_ONLY = ['udmxInstallDriver', 'xhdImport', 'xhdExport', 'showExport', 'showImport', 'backupRestore', 'startSupport', 'supportUrl', 'supportAnswer', 'supportSave']
 function remoteApi(name: string, args: unknown[], trusted: boolean) {
   if (LOCAL_ONLY.includes(name)) return '이 기능은 빛길 노트북 화면에서만 할 수 있습니다'
   if (!Object.hasOwn(api, name)) throw new Error('없는 기능입니다')

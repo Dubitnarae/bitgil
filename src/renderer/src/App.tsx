@@ -13,6 +13,7 @@ import { PinDialog } from './panels/PinDialog'
 import { ReadyCheck } from './panels/ReadyCheck'
 import { UpdateNotice } from './panels/UpdateNotice'
 import { ResumeNotice } from './panels/ResumeNotice'
+import { SupportBar, SupportPanel } from './panels/SupportPanel'
 import { Guide } from './panels/Guide'
 import { ChannelTest, FindPanel } from './panels/FindPanel'
 import { VenuePanel, type Mark } from './panels/VenuePanel'
@@ -41,6 +42,7 @@ export default function App() {
   const [settings, setSettings] = useState(false)
   const [ready, setReady] = useState(false)
   const [guide, setGuide] = useState(() => !localStorage.getItem('bitgil-guide-seen')) // 처음 켰을 때만 저절로
+  const [support, setSupport] = useState(!!window.bitgil.supportView)
   const [pin, setPin] = useState<'unlock' | 'set' | 'change' | 'off' | null>(null)
   const [aim, setAim] = useState<Aim | null>(null) // null = 빛 위치 찍기 꺼짐
   const [venuePick, setVenuePick] = useState<{ key: string; at: number } | null>(null) // 3D에서 누른 공간 물체
@@ -53,6 +55,10 @@ export default function App() {
     window.bitgil.getState().then((s) => setSt((cur) => cur ?? s)) // 처음 상태(이미 받았으면 그대로)
     return () => { off(); offShow() }
   }, [])
+
+  // 원격 지원에서 새 글·제안이 오면 창을 연다
+  const said = st?.support?.chat.at(-1)
+  useEffect(() => { if (said?.who === '원격 지원') setSupport(true) }, [said?.id])
 
   // 비상 단축키: B = 블랙아웃 켜기/끄기, H = 기본 조명. 글자 입력 칸에서는 안 먹음. 한글 자판이어도 되게 e.code 로 본다.
   const stRef = useRef(st)
@@ -86,7 +92,8 @@ export default function App() {
 
   return (
     <div className="app">
-      <TopBar st={st} view={view} setView={setView} onSettings={() => setSettings(!settings)} onPin={setPin} onReady={() => setReady(true)} onGuide={() => setGuide(!guide)} />
+      <TopBar st={st} view={view} setView={setView} onSettings={() => setSettings(!settings)} onPin={setPin} onReady={() => setReady(true)} onGuide={() => setGuide(!guide)} onSupport={() => setSupport(!support)} />
+      <SupportBar st={st} onOpen={() => setSupport(true)} />
       <main>
         <div className={'view ' + shown + (pointing ? ' pointing' : '')}>
           <Stage3D show={draft ? { ...drafted, venue: draft.venue } : drafted} mark={draft?.mark} values={values} master={master} selected={finding ? [st.find!] : selected}
@@ -115,6 +122,7 @@ export default function App() {
       </footer>
       {guide && <Guide st={st} show={show} onClose={() => { localStorage.setItem('bitgil-guide-seen', '1'); setGuide(false) }} />}
       {ready && <ReadyCheck st={st} show={show} onClose={() => setReady(false)} />}
+      {support && <SupportPanel st={st} onClose={() => setSupport(false)} />}
       {pin && <PinDialog mode={pin} onClose={() => setPin(null)} />}
       {st.resume ? <ResumeNotice st={st} /> : <UpdateNotice st={st} />}
       <PhoneNote note={st.phone} />

@@ -44,6 +44,7 @@ export interface State {
   pinSet: boolean
   pinEnabled: boolean // false = PIN 없이 편집 모드가 열림
   phone: { text: string; at: number } // 폰에서 마지막으로 누른 것(at = 시각, 0 = 아직 없음)
+  support: import('../../main/support/support').SupportState | null // 원격 지원 중이 아니면 null
   remote: { on: boolean; code: string; urls: string[]; error: string; clients: number }
 }
 
@@ -66,6 +67,13 @@ declare global {
       showImport(): Promise<string>
       backupList(): Promise<{ name: string; when: string; scenes: number }[]> // scenes -1 = 깨진 백업
       backupRestore(name: string): Promise<string> // 성공하면 빛길이 다시 켜짐
+      startSupport(problem: string, names: boolean): Promise<string> // 빈 문자열 = 됨, 아니면 오류 문구(아래도 같음)
+      stopSupport(): Promise<unknown>
+      supportUrl(): Promise<string> // 열쇠가 든 링크(빛길 노트북에서만)
+      supportSay(text: string): Promise<string>
+      supportAnswer(id: number, yes: boolean): Promise<string>
+      supportSave(names: boolean): Promise<string> // 진단 파일로 저장
+      supportView?: boolean // 원격 지원으로 들어온 개발자 브라우저(보기 전용)
       onState(cb: (s: State) => void): () => void
       onShow(cb: (s: import('../../core/engine/types').Show) => void): () => void
     }

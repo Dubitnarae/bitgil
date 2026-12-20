@@ -1,9 +1,8 @@
 import { createServer, type ServerResponse } from 'node:http'
 import { networkInterfaces } from 'node:os'
-import { readFile } from 'node:fs/promises'
-import { extname, join, resolve, sep } from 'node:path'
 import { timingSafeEqual } from 'node:crypto'
 import { BRIDGE, PAGE } from './page'
+import { sendAppFile } from './files'
 
 /** 폰에 보여줄 상태 */
 export interface PhoneState {
@@ -38,7 +37,6 @@ export type PhoneCmd = { c: 'next' } | { c: 'prev' } | { c: 'default' } | { c: '
 
 export const REMOTE_PORT = 8130
 
-const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2' }
 /** PIN 을 확인하는 기능(틀린 횟수를 센다) */
 const PIN_CALLS = ['unlock', 'setPin', 'pinEnabled']
 
@@ -111,16 +109,7 @@ export function startRemote(opts: {
       return res.end(BRIDGE)
     }
     if (req.method === 'GET' && url.pathname.startsWith('/app/')) {
-      const root = resolve(opts.appDir)
-      const file = resolve(root, '.' + decodeURIComponent(url.pathname.slice(4) === '/' ? '/index.html' : url.pathname.slice(4)))
-      if (!file.startsWith(root + sep)) { res.writeHead(404); return res.end() } // 폴더 밖 파일 막기
-      readFile(file).then((buf) => {
-        const html = extname(file) === '.html'
-        // 화면 코드보다 먼저 연결 스크립트(window.bitgil 을 HTTP로)를 넣는다
-        const body = html ? buf.toString('utf-8').replace('<head>', '<head><script src="./bridge.js"></script>') : buf
-        res.writeHead(200, { 'Content-Type': MIME[extname(file)] ?? 'application/octet-stream', 'Cache-Control': html ? 'no-cache' : 'max-age=86400' })
-        res.end(body)
-      }, () => { res.writeHead(404); res.end() })
+      void sendAppFile(opts.appDir, url.pathname.slice(4), res)
       return
     }
     if (!lock.check(same(url.searchParams.get('code') ?? '', opts.code()), Date.now())) {
