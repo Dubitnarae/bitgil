@@ -31,6 +31,7 @@ export interface State {
     test: { endsAt: number; result: string } // 연결 시험: endsAt 0 = 안 하는 중, result = 마지막 결과
   }
   frame: number[]
+  ieumAuto: boolean // 설정: 이음길 시간표가 씬을 저절로 바꿔도 됨
   saveError: string
   version: string
   update: {

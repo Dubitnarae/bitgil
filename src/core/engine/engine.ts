@@ -276,6 +276,23 @@ export class Engine {
     this.fade = null
   }
 
+  /** 이음길 [씬 바꾸기]: 고른 씬으로 바로 LIVE. 노트북에서 조정하고 [적용] 안 한 값은 내보내지 않고 미리보기에 남긴다 */
+  cutTo(now: number, sceneId: string) {
+    const pending: Values = {}
+    for (const [id, v] of Object.entries(this.preview))
+      for (const [attr, n] of Object.entries(v))
+        if (this.live[id]?.[attr] !== n) pending[id] = { ...pending[id], [attr]: n }
+    this.goScene(now, sceneId)
+    this.preview = pending
+    this.autoAt = null // 손으로 고르면 자동 진행은 멈춤
+  }
+
+  /** 이 씬만 켜져 있고(페이드 중이면 끝났을 때) 손으로 조정한 값과 자동 진행이 없는지 */
+  isOnly(sceneId: string) {
+    return this.autoAt === null && !Object.keys(this.live).length &&
+      this.show.scenes.every((s) => (this.faders[s.id] ?? 0) === (s.id === sceneId ? 1 : 0))
+  }
+
   /**
    * 지금 미리보기 화면에 보이는 값(PREVIEW + 미리보기 페이더)을 씬으로 저장한다.
    * id를 주면 그 씬을 덮어쓰고(이름은 그대로), 없으면 새 씬을 만든다. 저장한 씬 id를 돌려준다.

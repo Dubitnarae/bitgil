@@ -13,6 +13,8 @@ export interface Settings {
   dmxType: DmxType
   /** 프로그램을 켜자마자 실제 장비로 출력할지(기본: 출력 대기) */
   outputOnStart: boolean
+  /** 이음길 시간표가 사람 없이 씬을 바꿔도 되는지(기본: 안 됨) */
+  ieumAuto: boolean
   /** 편집 모드 PIN 해시('소금:해시'). 빈 값 = 아직 안 정함 */
   pinHash: string
   /** 편집 모드 PIN 사용(기본 켬). 끄면 노트북·폰 모두 PIN 없이 편집 모드가 열린다 */
@@ -31,7 +33,7 @@ export interface Settings {
   quality: QualitySetting
 }
 
-const DEFAULTS: Settings = { faderMode: 'live', dmxPort: '', dmxType: 'pro', outputOnStart: false, pinHash: '', pinEnabled: true, remoteOn: false, remoteCode: '', autoUpdate: true, lastUpdateCheck: '', skipVersion: '', quality: 'auto' }
+const DEFAULTS: Settings = { faderMode: 'live', dmxPort: '', dmxType: 'pro', outputOnStart: false, ieumAuto: false, pinHash: '', pinEnabled: true, remoteOn: false, remoteCode: '', autoUpdate: true, lastUpdateCheck: '', skipVersion: '', quality: 'auto' }
 const dir = () => join(app.getPath('appData'), '빛길')
 const file = () => join(dir(), 'settings.json')
 

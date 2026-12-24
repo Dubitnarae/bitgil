@@ -61,6 +61,7 @@ export function allowedInOperation(c: Command, show: Show): boolean {
     case 'dmxType':
     case 'dmxTest':
     case 'outputOnStart':
+    case 'ieumAuto':
     case 'autoUpdate':
     case 'pinEnabled':
     case 'remote':

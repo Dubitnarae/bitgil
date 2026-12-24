@@ -14,12 +14,14 @@ import { runCommand, type Command } from './commands'
 import { loadSettings, saveSettings } from './settings'
 import { listBackups, loadShowFile, parseShow, restoreBackup, saveShowFile } from './showfile'
 import { allowedInOperation, canSetPinEnabled, canUnlock, checkPin, EditMode, hashPin, isPin } from './editmode'
-import { randomInt } from 'node:crypto'
-import { lanUrls, startRemote, type PhoneCmd, type PhoneState } from './remote/server'
+import { randomBytes, randomInt } from 'node:crypto'
+import { IEUM_PORT, lanUrls, startRemote, type PhoneCmd, type PhoneState } from './remote/server'
 import { cpus, release, totalmem } from 'node:os'
 import { PRESETS, resolveQuality } from './quality'
 import { checkNow, chooseUpdate, setAutoInstall, startUpdater, update } from './updater'
 import { makeErrorLog } from './errorlog'
+import { openGate } from './ieum/gate'
+import { makeLight } from './ieum/light'
 import { makeSupport } from './support/support'
 import { tunnelWith } from './support/tunnel'
 import type { State } from '../renderer/src/api'
@@ -56,7 +58,7 @@ function showChanged() {
     console.error(err)
   }
   win?.webContents.send('show', engine.show)
-  remote?.push('show', JSON.stringify(engine.show))
+  pushRemote('show', JSON.stringify(engine.show))
 }
 const output = new VirtualOutput() // 채널 모니터용, 항상 마지막 프레임을 기억
 const settings = loadSettings()
@@ -125,8 +127,35 @@ function setRemote(on: boolean) {
   remote?.close()
   remote = null
   remoteError = ''
-  if (on) remote = startRemote({ code: () => settings.remoteCode, state: phoneState, run: phoneCmd, unlock: phoneUnlock, setup: phoneSetup, editOpen: () => edit.isOpen(Date.now()), appDir: join(__dirname, '../renderer'), api: remoteApi, thumb: (id) => engine.show.scenes.find((s) => s.id === id)?.thumb, onError: (m) => { remoteError = m; console.error(m) } })
+  if (on) remote = startRemote({ ...remoteParts('원격 화면'), code: () => settings.remoteCode, onError: (m) => { remoteError = m; console.error(m) } })
 }
+const remoteParts = (from: string) => ({
+  state: phoneState, run: phoneCmd, unlock: phoneUnlock, setup: phoneSetup, editOpen: () => edit.isOpen(Date.now()), appDir: join(__dirname, '../renderer'),
+  api: (name: string, args: unknown[], trusted: boolean) => remoteApi(name, args, trusted, from),
+  thumb: (id: string) => engine.show.scenes.find((s) => s.id === id)?.thumb
+})
+// 이음길(방송실 통합 관제)이 자기 창 안에 여는 빛길 화면. 폰 원격과 달리 늘 열려 있지만 이 컴퓨터 안에서만, 켤 때마다 새 코드로
+let ieumScreen: ReturnType<typeof startRemote> | null = null
+let ieumGate: Awaited<ReturnType<typeof openGate>> | null = null
+async function startIeum() {
+  const code = randomBytes(24).toString('base64url')
+  ieumScreen = startRemote({ ...remoteParts('이음길 화면'), code: () => code, host: '127.0.0.1', port: IEUM_PORT, onError: (m) => logError('이음길 화면', m) })
+  const light = makeLight(
+    () => ({ engine, out: enttec, editOpen: edit.isOpen(Date.now()), saveFailed: !!saveError, phoneFailed: !!remoteError, autoScene: settings.ieumAuto }),
+    (text) => { phoneNote = { text, at: Date.now() } }
+  )
+  ieumGate = await openGate({
+    folder: join(app.getPath('appData'), 'ieum', 'links'),
+    version: app.getVersion(),
+    exe: app.isPackaged ? process.execPath : '',
+    ui: `http://127.0.0.1:${await ieumScreen.port}/app/?code=${code}`,
+    status: () => light.status(),
+    run: (action, params, by) => light.run(action, params, by),
+    fail: (err) => logError('이음 창구', err)
+  })
+}
+app.on('will-quit', () => { ieumGate?.close(); ieumScreen?.close() })
+function pushRemote(event: string, json: string) { for (const r of [remote, ieumScreen]) r?.push(event, json) }
 const sceneName = (id?: string) => engine.show.scenes.find((s) => s.id === id)?.name ?? ''
 // shortcut: 판 표시는 그림 길이 — 덮어써도 길이가 같으면 폰이 옛 그림을 보일 수 있음, 문제되면 해시로
 const thumbKey = (id?: string) => {
@@ -199,6 +228,7 @@ function phoneCmd(c: PhoneCmd) {
   } catch (err) { console.error(err) }
 }
 setRemote(settings.remoteOn)
+startIeum().catch((err) => logError('이음 창구', err))
 
 // DMX 출력 루프: 화면 그리기와 따로, 초당 40번(25ms) 일정하게 보낸다
 // 한 번 오류가 나도 루프는 계속 돈다(조명이 멈추지 않게). 오류 난 프레임만 건너뛰고 장비는 마지막 값을 유지.
@@ -249,6 +279,7 @@ function buildState(): State {
       test: { endsAt: connTest ? connTest.startedAt + connTest.ms : 0, result: connTestResult }
     },
     frame: Array.from(output.last),
+    ieumAuto: settings.ieumAuto,
     editMode: edit.isOpen(now),
     pinSet: !!settings.pinHash,
     pinEnabled: settings.pinEnabled,
@@ -289,7 +320,7 @@ function sendState() {
     if (win || remote?.appClients()) {
       const state = buildState()
       const json = JSON.stringify(state)
-      if (json !== lastSent) { win?.webContents.send('state', state); remote?.push('state', json) }
+      if (json !== lastSent) { win?.webContents.send('state', state); pushRemote('state', json) }
       lastSent = json
     }
   } catch (err) { logError('화면 상태 전송', err) } // 여기서 멈추면 화면이 굳으므로 다음 번을 꼭 예약한다
@@ -447,6 +478,7 @@ function runSend(c: Command): void {
   if (c.t === 'resume') { if (c.on && resumeOffer) engine.restore(resumeOffer.state); resumeOffer = null; return }
   if (c.t === 'checkUpdate') return checkNow()
   if (c.t === 'updateChoice') { const skip = chooseUpdate(c.choice); if (skip) saveSettings({ ...settings, skipVersion: (settings.skipVersion = skip) }); return }
+  if (c.t === 'ieumAuto') return saveSettings({ ...settings, ieumAuto: (settings.ieumAuto = !!c.on) })
   if (c.t === 'autoUpdate') { setAutoInstall(c.on); return saveSettings({ ...settings, autoUpdate: (settings.autoUpdate = c.on) }) }
   if (c.t === 'quality') return saveSettings({ ...settings, quality: (settings.quality = c.set) })
   if (c.t === 'outputOnStart') return saveSettings({ ...settings, outputOnStart: (settings.outputOnStart = c.on) })
@@ -457,14 +489,14 @@ ipcMain.handle('api', (_e, name: string, ...args: unknown[]) => api[name]?.(...a
 ipcMain.on('cmd', (_e, c: Command) => api.send(c))
 // 원격 전체 화면에서 부를 때. 파일 고르기 창이 뜨는 기능·드라이버 설치는 노트북 앞에서만(원격에서는 창이 노트북에 떠서 아무도 못 봄)
 const LOCAL_ONLY = ['udmxInstallDriver', 'xhdImport', 'xhdExport', 'showExport', 'showImport', 'backupRestore', 'startSupport', 'supportUrl', 'supportAnswer', 'supportSave']
-function remoteApi(name: string, args: unknown[], trusted: boolean) {
+function remoteApi(name: string, args: unknown[], trusted: boolean, from: string) {
   if (LOCAL_ONLY.includes(name)) return '이 기능은 빛길 노트북 화면에서만 할 수 있습니다'
   if (!Object.hasOwn(api, name)) throw new Error('없는 기능입니다')
   // 노트북이 편집 모드여도 이 기기에서 PIN을 넣지 않았으면 운영 모드 명령만
   if (name === 'send' && !trusted && !allowedInOperation(args[0] as Command, engine.show)) return console.warn('원격: PIN 안 넣은 기기라 막은 명령', (args[0] as Command)?.t)
   const r = api[name](...args)
-  if (name === 'send') phoneNote = { text: '원격 화면에서 조작', at: Date.now() }
-  if (name === 'unlock' && r === true) phoneNote = { text: '원격 화면에서 편집 모드 열림', at: Date.now() }
+  if (name === 'send') phoneNote = { text: `${from}에서 조작`, at: Date.now() }
+  if (name === 'unlock' && r === true) phoneNote = { text: `${from}에서 편집 모드 열림`, at: Date.now() }
   return r
 }
 

@@ -1,4 +1,5 @@
 import { createServer, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { timingSafeEqual } from 'node:crypto'
 import { BRIDGE, PAGE } from './page'
@@ -36,6 +37,8 @@ export interface PhoneSetup {
 export type PhoneCmd = { c: 'next' } | { c: 'prev' } | { c: 'default' } | { c: 'blackout'; on: boolean } | { c: 'master'; value: number } | { c: 'autoStop' }
 
 export const REMOTE_PORT = 8130
+/** 이음길에 내주는 화면(이 컴퓨터 안에서만). 늘 같아야 그 화면의 설정(터치 크기, 따라하기 닫음)이 남는다 */
+export const IEUM_PORT = 8131
 
 /** PIN 을 확인하는 기능(틀린 횟수를 센다) */
 const PIN_CALLS = ['unlock', 'setPin', 'pinEnabled']
@@ -82,6 +85,9 @@ export function startRemote(opts: {
   /** 씬 그림(JPEG data URL), 없으면 undefined */
   thumb?: (id: string) => string | undefined
   onError: (msg: string) => void
+  /** 안 적으면 같은 Wi-Fi 에서 붙을 수 있는 8130. 적은 포트를 다른 프로그램이 쓰고 있으면 빈 포트로 연다 */
+  port?: number
+  host?: string
 }) {
   const lock = new Lockout()
   // PIN도 5번 틀리면 1분 잠김. 접속 IP별로 센다(한 폰이 틀려도 다른 폰은 안 잠김)
@@ -194,9 +200,12 @@ export function startRemote(opts: {
     res.writeHead(404)
     res.end()
   })
-  server.on('error', (err: NodeJS.ErrnoException) =>
-    opts.onError(err.code === 'EADDRINUSE' ? `${REMOTE_PORT}번 포트를 다른 프로그램이 쓰고 있습니다` : String(err.message)))
-  server.listen(REMOTE_PORT, '0.0.0.0')
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE' && opts.port) return void server.listen(0, opts.host)
+    opts.onError(err.code === 'EADDRINUSE' ? `${REMOTE_PORT}번 포트를 다른 프로그램이 쓰고 있습니다` : String(err.message))
+  })
+  const port = new Promise<number>((ok) => server.once('listening', () => ok((server.address() as AddressInfo).port)))
+  server.listen(opts.port ?? REMOTE_PORT, opts.host ?? '0.0.0.0')
 
   // 상태가 바뀌었을 때만 폰에 보낸다(초당 최대 4번). 15초마다 빈 줄을 보내 연결이 끊기지 않게.
   let last = ''
@@ -211,6 +220,8 @@ export function startRemote(opts: {
   }, 250)
 
   return {
+    /** 열린 포트. 열지 못하면 답이 없다(이유는 onError) */
+    port,
     clients: () => clients.size + appClients.size,
     /** 원격 전체 화면에 보내기(event = 'state' | 'show', 바뀐 것만 부를 것) */
     push(event: string, json: string) { for (const r of appClients) r.write(`event: ${event}\ndata: ${json}\n\n`) },

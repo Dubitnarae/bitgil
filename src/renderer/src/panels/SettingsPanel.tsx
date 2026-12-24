@@ -157,6 +157,15 @@ export function SettingsPanel({ show, st, onClose, onPin }: { show: import('../.
       </div>
 
       <div className="group">
+      <h4>이음길 (방송실 통합 관제)</h4>
+      <p className="hint">같은 컴퓨터에 이음길이 켜져 있으면 저절로 이어집니다. 이음길에서는 씬 바꾸기, 기본 조명, 블랙아웃만 할 수 있습니다</p>
+      <label className="radio">
+        <input type="checkbox" checked={st.ieumAuto} onChange={(e) => send({ t: 'ieumAuto', on: e.target.checked })} />
+        이음길 시간표가 사람 없이 씬을 바꿔도 됨 (끄면 사람이 누를 때만 — 권장)
+      </label>
+      </div>
+
+      <div className="group">
       <h4>업데이트</h4>
       <p className="hint">지금 버전: <b>v{st.version}</b> · 마지막 확인: {st.update.lastCheck || '아직 없음'}{' '}
         <button onClick={() => send({ t: 'checkUpdate' })}>지금 확인</button>{st.update.text && <> · <b>{st.update.text}</b></>}</p>
