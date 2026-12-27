@@ -19,7 +19,7 @@ describe('쇼 파일 저장', () => {
     expect(readdirSync(dir)).not.toContain(SHOW_FILE + '.tmp')
   })
 
-  it('저장할 때마다 이전 파일을 백업하고 최근 10개만 남긴다', () => {
+  it('저장할 때마다 이전 파일을 백업하고 최근 10개와 그날 첫 백업을 남긴다', () => {
     const dir = mkdtempSync(join(tmpdir(), 'bitgil-'))
     const show = { name: '0' } as Show
     for (let i = 0; i <= 13; i++) {
@@ -27,10 +27,19 @@ describe('쇼 파일 저장', () => {
       saveShowFile(dir, show, new Date(2026, 10, 8, 12, 0, i))
     }
     const backups = readdirSync(join(dir, BACKUP_DIR)).sort()
-    expect(backups.length).toBe(10)
-    // 마지막 백업 = 마지막 저장 직전 파일(12), 가장 오래된 남은 백업 = 3
-    expect(JSON.parse(readFileSync(join(dir, BACKUP_DIR, backups[9]), 'utf-8')).name).toBe('12')
-    expect(JSON.parse(readFileSync(join(dir, BACKUP_DIR, backups[0]), 'utf-8')).name).toBe('3')
+    expect(backups.length).toBe(11)
+    // 마지막 백업 = 마지막 저장 직전 파일(12), 최근 10개 중 가장 오래된 것 = 3, 그날 첫 백업 = 0
+    expect(JSON.parse(readFileSync(join(dir, BACKUP_DIR, backups[10]), 'utf-8')).name).toBe('12')
+    expect(JSON.parse(readFileSync(join(dir, BACKUP_DIR, backups[1]), 'utf-8')).name).toBe('3')
+    expect(JSON.parse(readFileSync(join(dir, BACKUP_DIR, backups[0]), 'utf-8')).name).toBe('0')
+  })
+  it('하루에 많이 저장해도 최근 14일의 날짜별 첫 백업은 남고, 더 오래된 것은 지운다', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bitgil-'))
+    const save = (d: number, i: number) => saveShowFile(dir, { name: `${d}일-${i}` } as Show, new Date(2026, 10, d, 12, 0, i))
+    for (const d of [1, 6, 7, 13, 20]) for (let i = 0; i < 12; i++) save(d, i)
+    const names = readdirSync(join(dir, BACKUP_DIR)).sort().map((n) => JSON.parse(readFileSync(join(dir, BACKUP_DIR, n), 'utf-8')).name)
+    // 20일 기준 14일 = 7~20일. 날짜별 첫 백업 = 그 전 저장일의 마지막 쇼
+    expect(names).toEqual(['6일-11', '7일-11', '13일-11', ...Array.from({ length: 10 }, (_, i) => `20일-${i + 1}`)])
   })
   it('쇼 파일이 깨졌으면 가장 최근 백업으로 연다', () => {
     const dir = mkdtempSync(join(tmpdir(), 'bitgil-'))

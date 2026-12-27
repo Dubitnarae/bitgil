@@ -7,6 +7,7 @@ import { cleanShow, tryShow } from '../core/engine/showcheck'
 export const SHOW_FILE = 'show.bitgil.json'
 export const BACKUP_DIR = '백업'
 export const KEEP_BACKUPS = 10
+export const KEEP_DAYS = 14
 
 /**
  * 사용자 쇼 파일을 읽는다. 처음이라 아무것도 없으면 시작 데이터를 쓴다(저장은 처음 바뀔 때).
@@ -40,7 +41,7 @@ export function loadShowFile(dir: string, starterPath: string, tell: (text: stri
 
 /**
  * 저장: 임시 파일에 쓰고, 지금 파일을 백업 폴더에 복사한 뒤 바꿔치기한다(저장 중 꺼져도 파일이 깨지지 않게).
- * 백업은 저장에 성공했을 때만 최근 10개로 정리한다(저장이 자꾸 실패하는 동안 좋은 백업이 밀려나지 않게).
+ * 백업은 저장에 성공했을 때만 정리한다: 최근 10개와 최근 14일의 날짜별 첫 백업(= 그 전날까지의 마지막 쇼)을 남긴다(저장이 자꾸 실패하는 동안 좋은 백업이 밀려나지 않게).
  */
 export function saveShowFile(dir: string, show: Show, now = new Date()) {
   const file = join(dir, SHOW_FILE)
@@ -55,7 +56,12 @@ export function saveShowFile(dir: string, show: Show, now = new Date()) {
     throw err
   }
   const old = readdirSync(bdir).filter((n) => BACKUP_NAME.test(n)).sort()
-  for (const n of old.slice(0, Math.max(0, old.length - KEEP_BACKUPS))) unlinkSync(join(bdir, n))
+  const day = (n: string) => n.slice(0, 13) // show-20261108
+  const from = `show-${stamp(new Date(now.getFullYear(), now.getMonth(), now.getDate() - KEEP_DAYS + 1))}`
+  old.slice(0, -KEEP_BACKUPS).forEach((n, i) => {
+    const firstOfDay = i === 0 || day(old[i - 1]) !== day(n)
+    if (!firstOfDay || n < from) unlinkSync(join(bdir, n))
+  })
 }
 
 /** 20261108-204450123 (이름순 = 시간순) */

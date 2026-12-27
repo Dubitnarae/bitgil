@@ -11,7 +11,7 @@ function RemoteQr({ url }: { url: string }) {
   return src ? <img src={src} alt="폰 원격 QR" width={180} height={180} style={{ display: 'block', margin: '6px 0' }} /> : null
 }
 
-/** 백업 되돌리기: 저장할 때마다 남는 최근 10개 중 하나로 쇼를 되돌린다 */
+/** 백업 되돌리기: 저장할 때마다 남는 백업 중 하나로 쇼를 되돌린다 */
 function BackupBox() {
   const [list, setList] = useState<Awaited<ReturnType<typeof window.bitgil.backupList>> | null>(null)
   const [msg, setMsg] = useState('')
@@ -21,7 +21,7 @@ function BackupBox() {
   return (
     <div className="group">
       <h4>백업 되돌리기</h4>
-      <p className="hint">쇼를 저장할 때마다 바로 전 쇼가 백업으로 남습니다(최근 10개). 잘못 고쳤을 때 예전 쇼로 돌아갑니다</p>
+      <p className="hint">쇼를 저장할 때마다 바로 전 쇼가 백업으로 남습니다(최근 10개와 최근 14일의 날짜별 첫 백업). 잘못 고쳤을 때 예전 쇼로 돌아갑니다</p>
       <button onClick={() => window.bitgil.backupList().then(setList)}>{list ? '목록 새로 보기' : '백업 목록 보기'}</button>
       {list && (list.length ? <ul className="backups">{list.map((b) => <li key={b.name}>
         <span>{b.when}</span><span>{b.scenes < 0 ? '깨진 파일' : `씬 ${b.scenes}개`}</span>

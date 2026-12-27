@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { send } from '../api'
 import { EffectEditor } from './EffectEditor'
 
-/** 씬 이름 바꾸기·덮어쓰기·삭제. 바꿀 때마다 쇼 파일에 저장된다(백업 10개). */
+/** 씬 이름 바꾸기·덮어쓰기·삭제. 바꿀 때마다 쇼 파일에 저장된다(전 쇼는 백업으로). */
 /** 운영 모드(edit=false)에선 임시 씬만 고칠 수 있다 */
 export function SceneManager({ show, edit, selected, thumb, on }: { show: Show; edit: boolean; selected: string[]; thumb: () => string | undefined; /** 실제 출력 페이더 */ on: Record<string, number> }) {
   const warn = (id: string, what: string) => (on[id] > 0 ? `\n\n⚠ 지금 켜져 있는 씬입니다. 실제 조명이 바로 ${what}.` : '')
