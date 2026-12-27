@@ -269,6 +269,7 @@ const quality = () => resolveQuality(settings.quality, cpus().length, totalmem()
 function buildState(): State {
   const now = Date.now()
   if (!edit.isOpen(now)) endFind()
+  closing &&= enttec.enabled // 묻는 사이에 출력을 껐으면 물을 것이 없다
   return {
     live: engine.output(now),
     preview: engine.preview,
