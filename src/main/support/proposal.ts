@@ -50,13 +50,23 @@ const shown = (key: string, v: unknown): string => {
   return String(v)
 }
 
+const isNum = (v: unknown) => typeof v === 'number' && Number.isFinite(v)
+const isPoint = (v: unknown) => !!v && typeof v === 'object' && ['x', 'y', 'z'].every((k) => isNum((v as Record<string, unknown>)[k]))
+/** 값의 종류. 틀린 종류를 받으면 승인하는 사람이 보는 글과 실제로 저장되는 값이 달라질 수 있다 */
+const KIND: Record<string, (v: unknown) => boolean> = {
+  address: isNum, pan_deg: isNum, tilt_deg: isNum,
+  position: isPoint, aim: (v) => v === null || isPoint(v),
+  direction: (v) => typeof v === 'string' && Object.hasOwn(DIRECTION, v),
+  beam_deg: (v) => Array.isArray(v) && v.length === 2 && v.every(isNum)
+}
+
 /** 고칠 항목을 '전 → 후' 글로. 허락한 항목이 아니면 거절 */
 function edits(old: object, edit: unknown, allowed: string[]) {
   const list = Object.entries(edit && typeof edit === 'object' ? edit : {})
   if (!list.length) bad('고칠 항목이 없음')
   return list.map(([k, v]) => {
     if (!allowed.includes(k)) bad(`고칠 수 없는 항목 ${k}`)
-    if (/verified|invert|zoom/.test(k)) bool(v)
+    if (KIND[k] ? !KIND[k](v) : typeof v !== 'boolean') bad(`${FIELD[k]} 값이 이상함`)
     return `${FIELD[k]} ${shown(k, (old as Record<string, unknown>)[k])} → ${shown(k, v)}`
   }).join(', ')
 }
@@ -81,13 +91,16 @@ function describe(show: Show, c: Command): string {
       }
       return `미리보기에서 조명 ${c.ids.join(', ')}의 ${c.attr} 값을 ${num(c.value, 0, 255)}(으)로 — 실제 조명은 그대로`
     }
-    case 'dmxType': return `DMX 인터페이스 종류를 ${Object.hasOwn(DMX, c.type) ? DMX[c.type] : bad(`종류 ${c.type}`)}(으)로`
+    case 'dmxType': return `DMX 인터페이스 종류를 ${typeof c.type === 'string' && Object.hasOwn(DMX, c.type) ? DMX[c.type] : bad(`종류 ${c.type}`)}(으)로`
     case 'dmxPort': return typeof c.path === 'string' && /^(COM\d{1,3})?$/.test(c.path) ? `DMX 포트를 ${c.path || '자동 찾기'}(으)로` : bad(`포트 ${c.path}`)
     case 'dmxTest': return `연결 시험 ${num(c.secs, 10, 600)}초 — 그동안 출력이 켜집니다`
     case 'find': return c.id === null ? '조명 찾기 끝' : `조명 찾기: ${fixture(c.id).id}만 켜고 나머지는 끕니다`
     case 'chTest': return c.ch === null ? '채널 시험 끝' : `채널 시험: ${num(c.ch, 1, 512)}번 채널만 ${num(c.value ?? 255, 0, 255)}(으)로 내보내고 나머지는 끕니다`
     case 'editFixture': return `조명 ${c.id}: ${edits(fixture(c.id), c.edit, FIXTURE_EDIT)}`
-    case 'swapFixtures': return `조명 ${fixture(c.a).id}와(과) ${fixture(c.b).id}의 자리 바꾸기`
+    case 'swapFixtures': { // 지금 자리를 같이 적어야 그사이 바뀐 것을 알아챈다(두 번 바꾸면 제자리)
+      const at = (id: unknown) => { const f = fixture(id); return `${f.id} ${shown('position', f.position)}` }
+      return `조명 ${at(c.a)}와(과) ${at(c.b)}의 자리 바꾸기`
+    }
     case 'editFixtureType': {
       const type = show.fixture_types.find((t) => t.id === c.id) ?? bad(`없는 조명 종류 ${c.id}`)
       return `조명 종류 '${type.label}': ${edits(type, c.edit, TYPE_EDIT)}`

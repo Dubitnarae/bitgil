@@ -49,6 +49,7 @@ export class Engine implements Side {
   cue = -1 // 순서 목록에서 마지막으로 미리보기에 올린 줄(-1 = 아직 시작 전)
   liveCue = -1 // 실제로 나간 줄. 폰의 [다음]·[이전]과 자동 진행은 여기서 센다
   private picked = false // 미리보기 씬을 순서가 아니라 손으로 골랐는지(아직 [적용] 안 함)
+  editing = false // 편집 모드가 열려 있는지(main 이 알려 줌). 고치던 미리보기를 다른 곳의 씬 바꾸기가 건드리지 않게
   autoAt: number | null = null // 자동 진행 중이면 다음 줄로 넘어갈 시각(null = 꺼짐)
   find: string | null = null // 조명 찾기: 이 조명만 Locate 값으로 켜고 나머지는 끈다(바로 LIVE)
   findSet: Record<string, number> = {} // 기능 점검: 찾는 조명의 채널 값을 Locate 대신 이 값으로
@@ -366,14 +367,19 @@ export class Engine implements Side {
     this.picked = false
   }
 
+  /** 편집 모드에서 고치는 중: 미리보기 바탕 씬까지 그대로 두어야 [덮어쓰기]가 엉뚱한 씬 내용을 저장하지 않는다 */
+  private get held() { return this.editing && this.pending }
+
   /** 이음길 [씬 바꾸기]: 고른 씬으로 바로 LIVE. 노트북에서 조정하고 [적용] 안 한 값은 내보내지 않고 미리보기에 남긴다 */
   cutTo(now: number, sceneId: string) {
+    const held = this.held && { preview: this.preview, previewFaders: this.previewFaders, previewRaised: this.previewRaised, picked: true }
     const pending: Values = {}
     for (const [id, v] of Object.entries(this.preview))
       for (const [attr, n] of Object.entries(v))
         if (this.live[id]?.[attr] !== n) pending[id] = { ...pending[id], [attr]: n }
     this.goScene(now, sceneId)
     this.preview = pending
+    if (held) Object.assign(this, held)
     this.autoAt = null // 손으로 고르면 자동 진행은 멈춤
   }
 
@@ -425,7 +431,7 @@ export class Engine implements Side {
     if (!this.show.scenes.some((s) => s.id === step.scene)) { this.autoAt = null; return }
     // 노트북에서 손으로 조정하거나 고르고 [적용] 안 한 것은 내보내지 않고, 미리보기에 그대로 남겨 둔다
     const pending = this.preview
-    const picked = this.picked && { faders: this.previewFaders, raised: { ...this.previewRaised } }
+    const picked = (this.picked || this.held) && { faders: this.previewFaders, raised: { ...this.previewRaised } }
     this.preview = clone(this.live)
     this.loadCue(i)
     this.apply(now, step.fade)

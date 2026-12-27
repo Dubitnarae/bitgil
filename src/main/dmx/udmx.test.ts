@@ -106,6 +106,32 @@ describe('UdmxOutput', () => {
     expect(out.error).toContain('뺐다 다시 꽂아')
   })
 
+  it('열리기만 하고 계속 stall 이면 한 번도 연결로 보이지 않는다', async () => {
+    const out = stally(Array(UdmxOutput.MAX_STALLS).fill(true))
+    out.connected = false
+    for (let k = 0; k < UdmxOutput.MAX_STALLS; k++) { out.send(frame); await tick(); expect(out.connected).toBe(false) }
+    expect([out.error.includes('뺐다 다시 꽂아'), out.stats.drops]).toEqual([true, 0])
+  })
+
+  it('답이 아예 안 오면 끊고, 옛 장치의 늦은 답은 무시한다', async () => {
+    const { out } = fake()
+    let late = () => {}
+    const dev = { nativeControlTransferOut: () => new Promise<void>((ok) => { late = ok }), close: () => Promise.resolve() }
+    Object.assign(out, { dev })
+    vi.useFakeTimers({ toFake: ['Date'] })
+    out.send(frame)
+    vi.advanceTimersByTime(1500)
+    out.send(frame)
+    expect(out.connected).toBe(true)
+    vi.advanceTimersByTime(1000)
+    out.send(frame)
+    vi.useRealTimers()
+    expect([out.connected, out.error]).toEqual([false, '연결이 끊겼습니다: 장비가 응답하지 않습니다'])
+    late()
+    await tick()
+    expect([out.connected, out.stats.ok]).toEqual([false, 0])
+  })
+
   it('출력이 꺼져 있으면 보내지 않는다', () => {
     const { out, log } = fake()
     out.setEnabled(false)

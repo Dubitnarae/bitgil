@@ -242,7 +242,8 @@ html.touch ::-webkit-scrollbar { width: 16px; height: 16px; }
 .support p { line-height: 1.5; margin: 6px 0; overflow-wrap: anywhere; }
 .support input:not([type=checkbox]) { width: 100%; box-sizing: border-box; margin-top: 4px; }
 .support form.apply input { flex: 1; margin: 0; }
-.support-chat { max-height: 300px; overflow: auto; display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+/* 높이를 고정: 창이 아래에 붙어 있어 글이 늘면 누르려던 버튼이 위로 밀린다 */
+.support-chat { height: 300px; overflow: auto; display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
 .support-chat > div { background: #262b35; border-radius: 6px; padding: 6px 10px; }
 .support-chat > .mine { background: #22384f; }
 .support-chat ul { margin: 6px 0; padding-left: 18px; line-height: 1.5; }

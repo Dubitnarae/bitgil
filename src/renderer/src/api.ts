@@ -28,7 +28,7 @@ export interface State {
     preferred: string // 설정한 포트, 빈 값 = 자동
     type: import('../../main/dmx/enttec').DmxType
     onStart: boolean
-    test: { endsAt: number; result: string } // 연결 시험: endsAt 0 = 안 하는 중, result = 마지막 결과
+    test: { endsAt: number; offAfter: boolean; result: string } // 연결 시험: endsAt 0 = 안 하는 중, offAfter = 끝나면 출력이 꺼짐, result = 마지막 결과
   }
   frame: number[]
   ieumAuto: boolean // 설정: 이음길 시간표가 씬을 저절로 바꿔도 됨

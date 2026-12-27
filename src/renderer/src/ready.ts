@@ -14,6 +14,7 @@ export function readyChecks(st: State, show: Show): Check[] {
       name: '출력',
       ...(!o.enabled ? { level: 'warn' as Level, text: '출력 대기 중입니다. 위쪽 [출력 켜기]를 눌러야 조명이 나갑니다.' }
         : !o.connected ? { level: 'bad' as Level, text: `DMX 장비가 연결되지 않았습니다. USB 선을 확인해 주세요.${o.error ? ' — ' + o.error : ''}` }
+        : o.test.endsAt ? { level: 'warn' as Level, text: `연결 시험 중입니다.${o.test.offAfter ? ' 끝나면 출력이 꺼집니다.' : ''} 편집 모드 → 설정에서 [그만]을 눌러 주세요.` }
         : st.blackout ? { level: 'warn' as Level, text: `출력 중(${o.port})이지만 블랙아웃이 켜져 있습니다.` }
         : st.sound != null ? { level: 'warn' as Level, text: `출력 중(${o.port})이지만 소리 반응이 켜져 있습니다. 찬양 때만 켜고 설교 전에는 끄세요.` }
         : { level: 'ok' as Level, text: `출력 중 · ${o.port}${st.master < 1 ? ` · 전체 밝기 ${Math.round(st.master * 100)}%` : ''}` })

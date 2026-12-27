@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { usb } from 'usb'
+import { STUCK } from './enttec'
 import { newStats, type DmxOutput } from './output'
 
 /** 이름만으로 부르면 PATH 에 있는 다른 파일이 실행될 수 있어 전체 경로로 */
@@ -36,7 +37,7 @@ export const NO_DRIVER = 'uDMX 드라이버가 없습니다 — 편집 모드 �
 
 /**
  * uDMX 실제 출력. COM 포트가 아니라 USB 제어 전송으로 512채널을 한 번에 보낸다(Windows 는 Zadig 로 WinUSB 드라이버 필요).
- * UsbDmxOutput 과 같은 규칙: 출력이 켜졌을 때만 열고, 끊기면 connected=false·2초마다 다시 연결.
+ * UsbDmxOutput 과 같은 규칙: 출력이 켜졌을 때만 열고, 전송이 한 번 성공해야 connected, 끊기면 2초마다 다시 연결.
  */
 export class UdmxOutput implements DmxOutput {
   readonly name = 'uDMX 출력'
@@ -46,8 +47,10 @@ export class UdmxOutput implements DmxOutput {
   path = ''
   error = ''
   private dev: Device | null = null
-  private opening = false
+  /** 여는 중이면 시작한 때. 멈춘 열기를 겹쳐 부르지 않는다 */
+  private openingAt = 0
   private busy = false
+  private busyAt = 0
 
   constructor() {
     setInterval(() => { if (this.enabled && !this.connected) void this.connect() }, 2000)
@@ -61,11 +64,22 @@ export class UdmxOutput implements DmxOutput {
 
   send(frame: Uint8Array) {
     const dev = this.dev
-    if (!this.enabled || !this.connected || !dev || this.busy) return
-    this.busy = true // 앞 전송이 안 끝났으면 건너뜀. 장치가 멈춰도 제어 전송은 1초(1000ms) 뒤 실패로 끝나 갇히지 않는다
-    dev.nativeControlTransferOut(SET_CHANNEL_RANGE, 1000, frame).then(
-      () => { this.busy = false; this.stalls = 0; this.stats.ok++ },
+    if (!this.enabled || !dev) return
+    if (this.busy) { // 앞 전송이 안 끝났으면 건너뜀. 보통은 1초(1000ms) 뒤 실패로 끝나지만 답이 아예 안 오면 끊는다
+      if (Date.now() - this.busyAt > UdmxOutput.BUSY_LIMIT_MS) this.lost(dev, '장비가 응답하지 않습니다')
+      return
+    }
+    this.busy = true
+    this.busyAt = Date.now()
+    // async 로 감싸 바로 던지는 오류도 아래에서 받는다
+    void (async () => dev.nativeControlTransferOut(SET_CHANNEL_RANGE, 1000, frame))().then(
+      () => {
+        if (this.dev !== dev) return // 이미 끊김 처리한 옛 장치의 늦은 응답
+        this.busy = false; this.stalls = 0; this.stats.ok++
+        if (!this.connected) { this.connected = true; this.error = '' }
+      },
       (err: unknown) => {
+        if (this.dev !== dev) return
         this.busy = false
         const why = err instanceof Error ? err.message : String(err)
         this.stats.fail++
@@ -79,6 +93,9 @@ export class UdmxOutput implements DmxOutput {
 
   /** 이만큼 연속 stall 이면 굳은 것으로 본다(약 0.5~1초). 시험에서 정상 장치의 연속 실패는 최대 2번 */
   static readonly MAX_STALLS = 20
+  static readonly BUSY_LIMIT_MS = 2000
+  /** 드라이버 확인(최대 10초)까지 끝날 시간 */
+  static readonly OPEN_LIMIT_MS = 12_000
   private stalls = 0
   stats = newStats()
   private driver: DriverState = 'none'
@@ -89,8 +106,9 @@ export class UdmxOutput implements DmxOutput {
   recheckDriver() { this.driverCheckedAt = 0 }
 
   private async connect() {
-    if (this.opening || this.connected) return
-    this.opening = true
+    if (this.openingAt && Date.now() - this.openingAt > UdmxOutput.OPEN_LIMIT_MS) this.error = STUCK
+    if (this.openingAt || this.dev) return
+    this.openingAt = Date.now()
     let dev: Device | undefined
     try {
       dev = await usb.findDeviceByIds(UDMX_VID, UDMX_PID)
@@ -104,23 +122,21 @@ export class UdmxOutput implements DmxOutput {
       if (!this.enabled) { await dev.close(); return } // 여는 사이에 출력을 끈 경우
       this.dev = dev
       this.path = 'uDMX'
-      this.connected = true
       this.busy = false
       this.stalls = 0
-      this.error = ''
     } catch (err) {
       this.error = err instanceof Error ? err.message : String(err)
       if (dev?.opened) dev.close().catch(() => {}) // 열고 나서 실패했으면 닫아 두어야 2초 뒤 다시 열 수 있음
     } finally {
-      this.opening = false
+      this.openingAt = 0
     }
   }
 
   private lost(dev: Device, why: string) {
     if (this.dev !== dev) return
     this.dev = null
+    if (this.connected) this.stats.drops++
     this.connected = false
-    this.stats.drops++
     // stall = 장치가 굳음(저가 uDMX 에서 확인됨). 프로그램으로는 못 풀고 뺐다 꽂아야 풀린다
     if (this.enabled) this.error = /stall/i.test(why) ? 'uDMX 가 멈췄습니다 — USB 를 뺐다 다시 꽂아 주세요' : `연결이 끊겼습니다: ${why}`
     dev.close().catch(() => {})

@@ -65,7 +65,13 @@ const put = (r: ServerResponse, text: string) => { if (r.writableLength > STUCK_
 const event = (name: string, json: string) => `event: ${name}\ndata: ${json}\n\n`
 
 /** 이 노트북의 같은 Wi-Fi 주소들(폰 주소창에 칠 것) */
+let lan = { at: -Infinity, urls: [] as string[] }
+/** 화면 상태를 보낼 때마다 부르는데 주소 묻기가 5ms쯤 걸려 5초 동안 기억한다 */
 export function lanUrls(): string[] {
+  if (performance.now() - lan.at > 5000) lan = { at: performance.now(), urls: readUrls() }
+  return lan.urls
+}
+function readUrls(): string[] {
   return Object.values(networkInterfaces()).flat()
     .filter((n) => n && n.family === 'IPv4' && !n.internal && !n.address.startsWith('169.254.')) // 169.254 = 연결 안 된 자동 주소
     .map((n) => `http://${n!.address}:${REMOTE_PORT}`)
@@ -241,8 +247,10 @@ export function startRemote(opts: {
     res.writeHead(404)
     res.end()
   })
+  let retried = false
   server.on('error', (err: NodeJS.ErrnoException) => {
-    if (err.code === 'EADDRINUSE' && opts.port) return void server.listen(0, opts.host)
+    // EACCES = Windows 가 그 포트를 따로 잡아 둔 경우
+    if (/^(EADDRINUSE|EACCES)$/.test(err.code ?? '') && opts.port && !retried) { retried = true; return void server.listen(0, opts.host) }
     opts.onError(err.code === 'EADDRINUSE' ? `${REMOTE_PORT}번 포트를 다른 프로그램이 쓰고 있습니다` : String(err.message))
   })
   const port = new Promise<number>((ok) => server.once('listening', () => ok((server.address() as AddressInfo).port)))

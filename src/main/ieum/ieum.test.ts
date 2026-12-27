@@ -1,13 +1,14 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { once } from 'node:events'
 import { createServer, request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Engine } from '../../core/engine/engine'
 import type { Show } from '../../core/engine/types'
 import { startRemote } from '../remote/server'
+import { runCommand } from '../commands'
 import { openGate, type IeumBy } from './gate'
 import { makeLight, type LightNow } from './light'
 
@@ -64,6 +65,48 @@ describe('이음길에 내주는 상태와 동작', () => {
     e.autoAt = 5
     light.run('scene', { scene: A.id }, BY)
     expect([e.pending, e.autoAt]).toEqual([false, null])
+  })
+
+  it('편집 모드에서 고치는 중이면 이음길·폰이 씬을 바꿔도 미리보기 바탕이 그대로다', () => {
+    const e = now.engine
+    e.editing = now.editOpen = true
+    e.show.cuelist = [{ scene: B.id, fade: 0 }]
+    e.selectScene(A.id)
+    e.setPreview(['1-12'], 'shutter', 50)
+    e.apply(0, 0)
+    e.setPreview(['1-12'], 'dimmer_fine', 77)
+    light.run('scene', { scene: B.id }, BY)
+    expect([dimmer(), e.preview, e.previewFaders[A.id]]).toEqual([100, { '1-12': { shutter: 50, dimmer_fine: 77 } }, 1])
+    light.run('scene', { scene: A.id }, BY)
+    runCommand(e, { t: 'nextCue' }, 0)
+    expect([dimmer(), e.previewFaders[A.id], e.previewFaders[B.id] ?? 0]).toEqual([100, 1, 0])
+    e.saveScene('', { id: A.id })
+    expect(e.show.scenes[0].values['1-12']).toMatchObject({ dimmer: 200, shutter: 50, dimmer_fine: 77 })
+  })
+
+  it('시간표는 블랙아웃이나 편집 모드 중에 씬을 바꾸지 않고, 사람이 누른 것은 된다', () => {
+    const auto: IeumBy = { ...BY, how: 'auto' }
+    now.engine.blackout = true
+    expect(light.run('scene', { scene: A.id }, auto)).toMatchObject({ ok: false, text: expect.stringContaining('블랙아웃') })
+    now.engine.blackout = false
+    now.editOpen = true
+    expect(light.run('scene', { scene: A.id }, auto)).toMatchObject({ ok: false, text: expect.stringContaining('편집 모드') })
+    expect(light.run('scene', { scene: A.id }, BY)).toMatchObject({ ok: true })
+  })
+
+  it('전체 밝기가 0%면 아직 어둡다고 알린다', () => {
+    now.engine.master = 0
+    expect(light.status().level).toBe('warn')
+    expect(light.run('scene', { scene: A.id }, BY)).toMatchObject({ ok: true, text: expect.stringContaining('0%') })
+  })
+
+  it('폰 [다음 씬]은 조명 찾기·채널 시험을 끝내고 바꾼다', () => {
+    const e = now.engine
+    e.show.cuelist = [{ scene: B.id, fade: 0 }]
+    e.setChTest({ ch: 5, value: 255 })
+    e.setFind(0, '1-12')
+    runCommand(e, { t: 'nextCue' }, 0)
+    expect([e.chTest, e.find, dimmer()]).toEqual([null, null, 100])
   })
 
   it('없는 씬과 모르는 동작은 거절하고 조명을 건드리지 않는다', () => {
@@ -157,6 +200,20 @@ describe('이음 창구', () => {
     now.engine.setFind(0, '1-12')
     expect(await run({ ...scene, params: { scene: B.id } })).toMatchObject({ ok: false, text: expect.stringContaining('시험하는 중') })
   })
+})
+
+it('연결 카드를 못 쓰면 될 때까지 다시 쓰고 실패는 한 번만 알린다', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bitgil-card-'))
+  const file = join(dir, 'bitgil.json')
+  mkdirSync(file) // 폴더가 막고 있어 바꿔치기가 실패한다
+  let fails = 0
+  const gate = await openGate({ folder: dir, version: '1', exe: '', ui: '', status: () => light.status(), run: () => ({ ok: true, text: '' }), fail: () => { fails++ } })
+  try {
+    await new Promise((r) => setTimeout(r, 1700))
+    expect(fails).toBe(1)
+    rmSync(file, { recursive: true })
+    await vi.waitFor(() => expect(JSON.parse(readFileSync(file, 'utf-8')).pid).toBe(process.pid), 3000)
+  } finally { gate.close(); rmSync(dir, { recursive: true }) }
 })
 
 it('이음길이 여는 화면은 이 컴퓨터 안에서만 열리고, 포트가 쓰이고 있으면 빈 포트로 연다', async () => {

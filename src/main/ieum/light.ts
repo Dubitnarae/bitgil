@@ -47,7 +47,7 @@ export function makeLight(get: () => LightNow, note: (text: string) => void) {
     const blocked = testing ? '빛길에서 조명을 찾거나 채널을 시험하는 중입니다.' : undefined
     const off = !out.enabled || !out.connected
     return {
-      level: list.some((a) => a.level === 'bad') ? 'bad' : list.length || off || e.blackout || s.editOpen ? 'warn' : 'ok',
+      level: list.some((a) => a.level === 'bad') ? 'bad' : list.length || off || e.blackout || e.master === 0 || s.editOpen ? 'warn' : 'ok',
       headline: e.blackout ? '블랙아웃' : testing ? '조명 시험 중' : sceneNow(s),
       detail: [
         !out.enabled ? '출력 대기: 빛길에서 [출력 켜기]를 눌러야 나갑니다' : out.connected ? '출력 중' : '장비와 끊김',
@@ -73,7 +73,8 @@ export function makeLight(get: () => LightNow, note: (text: string) => void) {
   function unseen({ engine: e, out }: LightNow) {
     if (!out.enabled) return ' 빛길이 출력 대기라 실제 조명은 그대로입니다.'
     if (!out.connected) return ' 조명 장비와 끊겨 실제 조명은 그대로입니다.'
-    return e.blackout ? ' 블랙아웃이 켜져 있어 아직 어둡습니다.' : ''
+    if (e.blackout) return ' 블랙아웃이 켜져 있어 아직 어둡습니다.'
+    return e.master === 0 ? ' 전체 밝기가 0%라 아직 어둡습니다.' : ''
   }
 
   function run(action: string, params: Record<string, unknown>, by: IeumBy, now = Date.now()): IeumResult {
@@ -87,6 +88,9 @@ export function makeLight(get: () => LightNow, note: (text: string) => void) {
     if (action === 'scene') {
       const scene = e.show.scenes.find((x) => x.id === params.scene)
       if (!scene) return no('빛길에 없는 씬입니다. 다시 골라 주세요.')
+      // 비상 때나 노트북에서 고치는 중에는 사람 없이 바꾸지 않는다
+      if (by.how === 'auto' && e.blackout) return no('블랙아웃 중이라 자동으로 바꾸지 않았습니다.')
+      if (by.how === 'auto' && s.editOpen) return no('빛길 편집 모드가 열려 있어 자동으로 바꾸지 않았습니다.')
       if (e.isOnly(scene.id)) return done(`이미 「${scene.name}」 씬입니다.`, true)
       e.cutTo(now, scene.id)
       return done(`「${scene.name}」 씬으로 바꿨습니다.`)

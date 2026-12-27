@@ -77,6 +77,7 @@ function QualityPicker({ q }: { q: State['quality'] }) {
 
 /** 실제 장비 출력: 켜기/대기 버튼 + 상태. 켰는데 연결이 안 되면 빨갛게(2초마다 다시 연결 중) */
 function OutputStatus({ o }: { o: State['output'] }) {
+  const until = o.test.endsAt && o.test.offAfter ? new Date(o.test.endsAt).toLocaleTimeString('ko-KR') : ''
   const cls = !o.enabled ? 'status idle' : o.connected ? 'status' : 'status bad'
   const text = !o.enabled ? '출력 대기'
     : o.connected ? `출력 중 · ${o.port}`
@@ -90,6 +91,7 @@ function OutputStatus({ o }: { o: State['output'] }) {
         {o.enabled ? '출력 끄기(대기)' : '출력 켜기'}
       </button>
       <span className={cls} title={tip}>{text}</span>
+      {!!o.test.endsAt && <span className="badge" role="status">연결 시험 중{until && ` — ${until}에 출력 꺼짐`}</span>}
     </span>
   )
 }

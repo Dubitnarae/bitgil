@@ -107,7 +107,9 @@ export async function openGate(o: {
   await once(http, 'listening')
   const host = `127.0.0.1:${(http.address() as AddressInfo).port}`
 
-  /** 이음길이 읽는 중에 반쪽 파일이 보이지 않게 다른 이름으로 쓴 뒤 바꾼다 */
+  let again: NodeJS.Timeout | undefined
+  let failed = false
+  /** 이음길이 읽는 중에 반쪽 파일이 보이지 않게 다른 이름으로 쓴 뒤 바꾼다. 누가 카드를 열고 있으면 바꾸기가 실패하므로 켤 때는 될 때까지 다시 한다 */
   function card(on: boolean) {
     const live = on ? { url: `http://${host}`, token, ui: o.ui, pid: process.pid } : { url: '', token: '', pid: 0 }
     const body = { ieum: 1, id: ID, name: '빛길', version: o.version, exe: o.exe, ...live, at: Date.now() }
@@ -116,12 +118,17 @@ export async function openGate(o: {
       const file = join(o.folder, `${ID}.json`)
       writeFileSync(`${file}.tmp`, JSON.stringify(body), 'utf-8')
       renameSync(`${file}.tmp`, file)
-    } catch (err) { o.fail(err) }
+    } catch (err) {
+      if (!failed) o.fail(err) // 계속 안 될 때 기록이 쌓이지 않게
+      failed = true
+      if (on) again = setTimeout(() => card(true), 1500).unref()
+    }
   }
   card(true)
 
   return {
     close() {
+      clearTimeout(again)
       card(false) // 지우지 않는다. 이음길이 exe 로 [빛길 켜기] 버튼을 만든다
       http.close()
       http.closeAllConnections()

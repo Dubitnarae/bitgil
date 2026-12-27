@@ -153,7 +153,7 @@ function draw(){
   vis('lost',!!st.lost);
   if(st.lost&&!wasLost&&navigator.vibrate)navigator.vibrate([300,150,300]); // 주머니 속 폰도 알게
   wasLost=!!st.lost;
-  $('state').innerHTML=st.blackout?'<span class="warn">블랙아웃 켜짐</span>':st.fading?'페이드 중…':'';
+  $('state').innerHTML=st.blackout?'<span class="warn">블랙아웃 켜짐</span>':st.setup&&(st.setup.find||st.setup.chTest)?'<span class="warn">조명 시험 중 — 나머지 조명은 꺼져 있습니다</span>':st.fading?'페이드 중…':'';
   vis('au',st.auto!=null);
   $('au').textContent='■ 자동 멈춤 · 다음 씬까지 '+st.auto+'초';
   $('nx').disabled=!st.next;

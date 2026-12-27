@@ -248,6 +248,7 @@ startIeum().catch((err) => logError('이음 창구', err))
 // 한 번 오류가 나도 루프는 계속 돈다(조명이 멈추지 않게). 오류 난 프레임만 건너뛰고 장비는 마지막 값을 유지.
 setInterval(() => {
   try {
+    engine.editing = edit.isOpen(Date.now())
     engine.tickAuto(Date.now())
     const frame = engine.frame(Date.now())
     output.send(frame)
@@ -260,8 +261,8 @@ setInterval(() => {
   }
 }, 25)
 
-/** 편집 모드가 닫히면(직접 닫기·10분 경과) 조명 찾기도 끝내고 원래 조명으로 돌아간다 */
-function endFind() { if (engine.find) engine.setFind(Date.now(), null); engine.setChTest(null); engine.effectDraft = null }
+/** 편집 모드가 닫히면(직접 닫기·10분 경과) 연결 시험(나중에 출력이 저절로 꺼지지 않게)과 조명 찾기도 끝내고 원래 조명으로 돌아간다 */
+function endFind() { finishConnTest(Date.now()); if (engine.find) engine.setFind(Date.now(), null); engine.setChTest(null); engine.effectDraft = null }
 
 const quality = () => resolveQuality(settings.quality, cpus().length, totalmem() / 1024 ** 3)
 
@@ -294,7 +295,7 @@ function buildState(): State {
       preferred: serial.preferred,
       type: enttec.type,
       onStart: settings.outputOnStart,
-      test: { endsAt: connTest ? connTest.startedAt + connTest.ms : 0, result: connTestResult }
+      test: { endsAt: connTest ? connTest.startedAt + connTest.ms : 0, offAfter: !!connTest && !connTest.wasOn, result: connTestResult }
     },
     frame: Array.from(output.last),
     ieumAuto: settings.ieumAuto,
@@ -320,6 +321,7 @@ const guestState = (s: State): State => ({ ...s, editMode: false, update: { ...s
 const support = makeSupport({
   openTunnel: tunnelWith(join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'vendor'), 'cloudflared.exe')),
   appDir: join(__dirname, '../renderer'),
+  docs: app.getPath('documents'),
   state: () => buildState(),
   show: () => engine.show,
   showRev: () => showRev,
@@ -552,7 +554,8 @@ app.whenReady().then(() => {
     height: 860,
     title: '빛길',
     backgroundColor: '#111318',
-    webPreferences: { preload: join(__dirname, '../preload/index.js') }
+    // 창이 가려지거나 최소화돼도 타이머를 늦추지 않는다(소리 반응 값이 1초마다 와서 조명이 번쩍이지 않게)
+    webPreferences: { preload: join(__dirname, '../preload/index.js'), backgroundThrottling: false }
   })
   win.removeMenu()
   keepAwake() // '시작할 때 바로 출력'이 켜져 있을 때

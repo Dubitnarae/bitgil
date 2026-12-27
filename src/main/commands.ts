@@ -57,6 +57,12 @@ export type Command =
   | { t: 'quality'; set: import('./quality').QualitySetting }
 
 /** 쇼(씬 목록)를 바꾼 명령이면 'showChanged'를 돌려준다 → 메인이 파일에 저장 */
+/** 조명 찾기·채널 시험이 켜져 있으면 씬이 바뀌어도 실제 조명은 안 바뀐다 */
+function endTests(e: Engine, now: number) {
+  e.setChTest(null)
+  if (e.find) e.setFind(now, null)
+}
+
 export function runCommand(e: Engine, c: Command, now: number): 'showChanged' | void {
   switch (c.t) {
     case 'saveScene': e.saveScene(c.name, { id: c.id, temp: c.temp, thumb: c.thumb }); return 'showChanged'
@@ -89,8 +95,8 @@ export function runCommand(e: Engine, c: Command, now: number): 'showChanged' | 
     case 'findSet': return e.setFindValue(c.attr, c.value)
     case 'chTest': return e.setChTest(c.ch === null ? null : { ch: c.ch, value: c.value ?? 255 })
     case 'cue': e.autoAt = null; return e.loadCue(c.index) // 손으로 고르면 자동 진행은 멈춤
-    case 'nextCue': return e.goNextCue(now)
-    case 'prevCue': return e.goPrevCue(now)
+    case 'nextCue': endTests(e, now); return e.goNextCue(now)
+    case 'prevCue': endTests(e, now); return e.goPrevCue(now)
     case 'autoCue': return e.setAuto(now, c.on)
     case 'set': return e.setPreview(c.ids, c.attr, c.value)
     case 'selectScene': return e.selectScene(c.id)
@@ -109,9 +115,7 @@ export function runCommand(e: Engine, c: Command, now: number): 'showChanged' | 
     case 'fadersDown': for (const s of e.show.scenes) e.setFader(now, s.id, 0); return
     case 'faderMode': e.faderMode = c.mode === 'preview' ? 'preview' : 'live'; return
     case 'default': {
-      // 찾기·채널 시험이 켜져 있으면 씬이 바뀌어도 실제 조명은 안 바뀐다
-      e.setChTest(null)
-      if (e.find) e.setFind(now, null)
+      endTests(e, now)
       // 기본 조명 = 쇼 파일 default_scene(설정에서 고름), 안 정했거나 지워졌으면 첫 씬
       const scene = e.show.scenes.find((s) => s.id === e.show.default_scene) ?? e.show.scenes[0]
       if (scene) e.goScene(now, scene.id)

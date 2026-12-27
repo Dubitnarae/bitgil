@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { Html, Line } from '@react-three/drei'
 import type { ThreeEvent } from '@react-three/fiber'
 import type { Venue as V } from '../../../core/engine/types'
@@ -7,8 +8,9 @@ import { floorY } from '../../../core/engine/visual'
 // 높은 단일수록 조금씩 밝게
 const TIER_COLORS = ['#4c505b', '#5b606c', '#6a707d', '#79808e']
 
-/** 예배당 공간: 바닥(무대·통로·좌석 단), 왼쪽·정면 벽, 배튼, 소품, 지붕 윤곽. 오른쪽·뒤쪽 벽은 보기 위해 비워 둔다. */
-export function Venue({ venue, mark, onPick }: { venue: V; mark?: Mark | null; onPick?: (key: string) => void }) {
+/** 예배당 공간: 바닥(무대·통로·좌석 단), 왼쪽·정면 벽, 배튼, 소품, 지붕 윤곽. 오른쪽·뒤쪽 벽은 보기 위해 비워 둔다.
+ * memo: 상태가 올 때마다(초당 30번) 다시 그리면 선(Line)이 셰이더를 버리고 새로 만든다 */
+export const Venue = memo(function Venue({ venue, mark, onPick }: { venue: V; mark?: Mark | null; onPick?: (key: string) => void }) {
   const { length_x: X, width_z: Z, eave_height: H, ridge_height: R } = venue.room
   // 공간 수정 중일 때만: 누른 물체의 칸 이름(VenuePanel data-pick)을 알린다
   const pick = (k: string) => onPick && ((e: ThreeEvent<MouseEvent>) => {
@@ -102,4 +104,4 @@ export function Venue({ venue, mark, onPick }: { venue: V; mark?: Mark | null; o
       })()}
     </group>
   )
-}
+})

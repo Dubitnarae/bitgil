@@ -27,7 +27,11 @@ export function SupportPanel({ st, onClose }: { st: State; onClose: () => void }
   const [text, setText] = useState('')
   const end = useRef<HTMLSpanElement>(null)
   const lastId = s?.chat.at(-1)?.id
-  useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }) }, [lastId])
+  // 답을 기다리는 제안이 있으면 저절로 내리지 않는다: 누르려던 [적용] 자리에 새 제안의 버튼이 오면 안 된다
+  const reading = !dev && !!s?.chat.some((c) => c.id !== lastId && c.proposal?.status === 'open')
+  const [below, setBelow] = useState(false)
+  const down = () => { end.current?.scrollIntoView({ block: 'nearest' }); setBelow(false) }
+  useEffect(() => { if (reading) setBelow(true); else down() }, [lastId])
   const answer = (id: number, yes: boolean) => window.bitgil.supportAnswer(id, yes).then(setMsg)
   return (
     <div className="support panel">
@@ -70,6 +74,7 @@ export function SupportPanel({ st, onClose }: { st: State; onClose: () => void }
         </div>)}
         <span ref={end} />
       </div>}
+      {s && <button style={{ visibility: below ? undefined : 'hidden' }} onClick={down}>아래에 새 글이 있습니다 ↓</button>}
       {s && <form className="apply" onSubmit={(e) => { e.preventDefault(); window.bitgil.supportSay(text).then((m) => { setMsg(m); if (!m) setText('') }) }}>
         <input value={text} maxLength={1000} aria-label="보낼 글" placeholder={dev ? '현장 화면에 보일 글' : '개발자에게 보낼 글'} onChange={(e) => setText(e.target.value)} />
         <button disabled={!text.trim()}>보내기</button>
