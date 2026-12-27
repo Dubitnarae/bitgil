@@ -24,6 +24,9 @@ export function buildFrame(show: Show, values: Values, master = 1, blackout = fa
       frame[ch - 1] = val
     }
   }
+  // 주소가 겹친 조명이 있으면 다른 조명의 색 값이 밝기 자리에 들어갈 수 있어, 블랙아웃은 끝에 한 번 더
+  if (blackout) for (const f of show.fixtures)
+    for (const c of types.get(f.type)?.channels ?? []) if (c.attr === 'dimmer' || c.attr === 'dimmer_fine') frame[f.address + c.offset - 2] = 0
   return frame
 }
 

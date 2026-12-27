@@ -30,10 +30,10 @@ describe('페이드', () => {
   it('적용하면 시간에 따라 LIVE가 PREVIEW로 간다', () => {
     const e = new Engine(show)
     e.setPreview(['1-12'], 'dimmer', 200)
-    expect(e.current(0)['1-12']).toBeUndefined() // PREVIEW만 바뀜
+    expect(e.output(0)['1-12']).toBeUndefined() // PREVIEW만 바뀜
     e.apply(1000, 2)
-    expect(e.current(2000)['1-12'].dimmer).toBe(100)
-    expect(e.current(3000)['1-12'].dimmer).toBe(200)
+    expect(e.output(2000)['1-12'].dimmer).toBe(100)
+    expect(e.output(3000)['1-12'].dimmer).toBe(200)
     expect(e.fading).toBe(false)
   })
   it('취소하면 PREVIEW가 LIVE로 돌아간다', () => {

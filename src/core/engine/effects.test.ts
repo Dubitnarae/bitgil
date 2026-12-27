@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import type { Effect, Show, Values } from './types'
 import { Engine } from './engine'
-import { applyEffects, circleDelta, cleanEffects, colorAt, effectPhase, flashFactor, tapTempo, waveFactor } from './effects'
+import { applyEffects, circleDelta, cleanEffects, colorAt, dimScenes, effectPhase, flashFactor, tapTempo, waveFactor } from './effects'
 import { value16 } from './values'
 
 const load = (): Show => JSON.parse(readFileSync('data/starter-show.bitgil.json', 'utf-8'))
@@ -87,9 +87,9 @@ describe('씬 효과 계산', () => {
   it('켜진 씬의 효과만, 밝기 없는 조명은 그대로', () => {
     const show = load()
     show.scenes[0].effects = [wave(['1-1', 'zz'], { spread: 0 })]
-    const v = { '1-1': { dimmer: 200, red: 9 } }
-    expect(applyEffects(show, v, {}, 500)).toBe(v) // 페이더 0
-    const out = applyEffects(show, v, { [show.scenes[0].id]: 1 }, 500)
+    const v = (show.scenes[0].values = { '1-1': { dimmer: 200, red: 9 } })
+    expect(dimScenes(show, {}, 500)).toBe(show) // 페이더 0
+    const out = dimScenes(show, { [show.scenes[0].id]: 1 }, 500).scenes[0].values
     expect(out['1-1']).toEqual({ dimmer: 0, red: 9 })
     expect(v['1-1'].dimmer).toBe(200) // 원래 값은 안 바뀜
   })
@@ -97,7 +97,8 @@ describe('씬 효과 계산', () => {
     const show = load()
     const ov = show.fixtures.find((f) => f.type === 'OV_300W_3')!.id
     show.scenes[0].effects = [wave([ov], { size: 50 })]
-    const out = applyEffects(show, { [ov]: { dimmer: 255, dimmer_fine: 255 } }, { [show.scenes[0].id]: 1 }, 500)
+    show.scenes[0].values = { [ov]: { dimmer: 255, dimmer_fine: 255 } }
+    const out = dimScenes(show, { [show.scenes[0].id]: 1 }, 500).scenes[0].values
     expect(value16(out[ov], 'dimmer')).toBe(Math.round(65535 * 0.5))
   })
 })

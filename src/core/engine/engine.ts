@@ -1,11 +1,21 @@
 import type { CueStep, Effect, Show, Values } from './types'
-import { clone, lerpFixture } from './values'
+import { clone, mixFixture } from './values'
 import { buildFrame } from './frame'
 import { layerScenes, lerpLevels, type Levels } from './faders'
-import { applyEffects, cleanEffects } from './effects'
+import { applyEffects, cleanEffects, dimScenes } from './effects'
 import { cleanSnapshot, type Snapshot } from './snapshot'
 
 export type FaderMode = 'live' | 'preview'
+
+/** 한 조명 상태. fade 가 있으면 from 상태에서 이 상태로 넘어가는 중(from 도 넘어가던 중일 수 있어 이어진다) */
+interface Side {
+  live: Values
+  faders: Levels
+  raised: Record<string, number>
+  fade: { from: Side; start: number; ms: number } | null
+}
+/** 페이드 중에 또 페이드를 시작한 것이 이보다 많이 쌓이면 가장 오래된 상태는 버린다(계산이 25ms 를 넘지 않게) */
+const MAX_FADES = 6
 
 /**
  * 상태 엔진. LIVE(실제로 나가는 값)와 PREVIEW(편집 중인 값)를 따로 가진다.
@@ -13,7 +23,7 @@ export type FaderMode = 'live' | 'preview'
  * 예외: 블랙아웃·기본 조명·전체 밝기는 바로 LIVE. 씬 페이더는 설정(faderMode)에 따라.
  * 실제로 나가는 값 = LIVE 기본 값 위에 씬 페이더를 겹친 것(output).
  */
-export class Engine {
+export class Engine implements Side {
   live: Values = {} // 페이드가 끝났을 때의 LIVE 목표값
   preview: Values = {}
   master = 1
@@ -32,9 +42,10 @@ export class Engine {
   effectRate = 1 // 효과 전체 속도 배율(0 = 멈춤). 효과 시계가 이 배율로 흐른다
   private effClock = { base: 0, at: 0 } // 효과 시각 = base + (now - at) × effectRate (배율 1 이면 now 그대로)
   private findReturn: { from: Values; start: number; ms: number } | null = null
-  private fade: { from: Values; start: number; ms: number } | null = null
-  private faderFade: { from: Levels; start: number; ms: number } | null = null
-  private raised: Record<string, number> = {} // 페이더를 올린 순서(LTP: 나중에 올린 씬이 이김)
+  fade: Side['fade'] = null
+  raised: Record<string, number> = {} // 페이더를 올린 순서(LTP: 나중에 올린 씬이 이김)
+  private previewRaised: Record<string, number> = {} // 미리보기 쪽 순서([적용]해야 raised 로)
+  private aimed: Values = {} // 무빙마다 마지막으로 내보낸 팬·틸트
   private tick = 0
   private types
 
@@ -42,52 +53,74 @@ export class Engine {
     this.types = new Map(show.fixture_types.map((t) => [t.id, t]))
   }
 
-  get fading() { return this.fade !== null || this.faderFade !== null || this.findReturn !== null }
+  get fading() { return this.fade !== null || this.findReturn !== null }
 
   /** [적용]하지 않은 변경이 있는지 */
   get pending() {
+    const order = (l: Levels, r: Record<string, number>) => Object.keys(l).filter((id) => l[id] > 0).sort((a, b) => (r[a] ?? 0) - (r[b] ?? 0)).join()
     return JSON.stringify(this.preview) !== JSON.stringify(this.live) ||
-      JSON.stringify(this.previewFaders) !== JSON.stringify(this.faders)
+      JSON.stringify(this.previewFaders) !== JSON.stringify(this.faders) ||
+      order(this.previewFaders, this.previewRaised) !== order(this.faders, this.raised)
   }
 
-  /** 지금 이 순간의 LIVE 값 (페이드 중이면 중간값) */
-  current(now: number): Values {
-    if (!this.fade) return this.live
-    const t = this.fade.ms <= 0 ? 1 : (now - this.fade.start) / this.fade.ms
-    if (t >= 1) { this.fade = null; return this.live }
-    return this.lerpValues(this.fade.from, this.live, t)
-  }
-
-  private lerpValues(from: Values, to: Values, t: number): Values {
+  private mix(from: Values, to: Values, t: number): Values {
     const out: Values = {}
     for (const f of this.show.fixtures) {
       const type = this.types.get(f.type)
-      if (type && (from[f.id] || to[f.id])) out[f.id] = lerpFixture(type, from[f.id], to[f.id], t)
+      if (type && (from[f.id] || to[f.id])) out[f.id] = mixFixture(type, from[f.id], to[f.id], t)
     }
     return out
   }
 
-  /** 지금 이 순간의 페이더 위치 */
-  currentFaders(now: number): Levels {
-    if (!this.faderFade) return this.faders
-    const t = (now - this.faderFade.start) / this.faderFade.ms
-    if (t >= 1) { this.faderFade = null; return this.faders }
-    return lerpLevels(this.faderFade.from, this.faders, t)
+  /** 씬 페이더를 겹치고 효과를 얹은 완성된 값 */
+  private compose(show: Show, live: Values, levels: Levels, raised: Record<string, number>, now: number): Values {
+    const at = this.effectTime(now)
+    return applyEffects(show, layerScenes(dimScenes(show, levels, at), live, levels, raised), levels, at)
+  }
+
+  /** 페이드 진행(0~1). 끝났거나 컴퓨터 시계가 뒤로 갔으면 페이드를 끝내고 null */
+  private progress(s: Side, now: number): number | null {
+    if (!s.fade) return null
+    const t = (now - s.fade.start) / s.fade.ms
+    if (t >= 0 && t < 1) return t
+    s.fade = null
+    return null
+  }
+
+  /** 이 상태에서 나갈 값. 페이드 중이면 두 상태의 완성된 값끼리 섞는다(페이더 위치를 섞으면 두 씬에서 다 켜진 조명도 중간에 어두워짐) */
+  private sideOutput(s: Side, now: number): Values {
+    const to = this.compose(this.show, s.live, s.faders, s.raised, now)
+    const t = this.progress(s, now)
+    return t === null ? to : this.mix(this.sideOutput(s.fade!.from, now), to, t)
+  }
+
+  /** 지금 이 순간의 페이더 위치(화면 표시용) */
+  currentFaders(now: number, s: Side = this): Levels {
+    const t = this.progress(s, now)
+    return t === null ? s.faders : lerpLevels(this.currentFaders(now, s.fade!.from), s.faders, t)
+  }
+
+  /** 지금 상태에서 새 상태로 페이드 시작. 바꾸기 전에 부른다 */
+  private startFade(now: number, seconds: number) {
+    if (!(seconds > 0)) { this.fade = null; return }
+    this.currentFaders(now) // 끝난 페이드를 먼저 정리
+    let oldest: Side = this
+    for (let n = 1; oldest.fade; n++) {
+      if (n >= MAX_FADES) { oldest.fade = null; break }
+      oldest = oldest.fade.from
+    }
+    this.fade = { from: { live: this.live, faders: this.faders, raised: this.raised, fade: this.fade }, start: now, ms: seconds * 1000 }
   }
 
   /** 실제로 나가는 값 (LIVE + 씬 페이더). 조명 찾기 중이면 찾는 조명만, 끝난 직후 2초는 원래 상태로 페이드. */
   output(now: number): Values {
     if (this.find) return this.findValues()
-    const levels = this.currentFaders(now)
-    const out = applyEffects(this.show, layerScenes(this.show, this.current(now), levels, this.raised), levels, this.effectTime(now))
+    const out = this.sideOutput(this, now)
     const r = this.findReturn
     if (!r) return out
     const t = (now - r.start) / r.ms
-    if (t >= 1) { this.findReturn = null; return out }
-    // 원래 상태에 없는 값은 '유지'가 아니라 0(꺼짐)으로 내려가야 한다
-    const to: Values = { ...out }
-    for (const [id, v] of Object.entries(r.from)) to[id] = { ...Object.fromEntries(Object.keys(v).map((k) => [k, 0])), ...out[id] }
-    return this.lerpValues(r.from, to, t)
+    if (t >= 1 || t < 0) { this.findReturn = null; return out }
+    return this.mix(r.from, out, t)
   }
 
   /** 조명 찾기 시작·바꾸기(id) 또는 끝내기(null). 끝내면 들어가기 전 조명 상태로 2초 페이드. */
@@ -118,7 +151,7 @@ export class Engine {
   previewOutput(now: number): Values {
     const d = this.effectDraft
     const show = d ? { ...this.show, scenes: this.show.scenes.map((s) => (s.id === d.scene ? { ...s, effects: d.effects } : s)) } : this.show
-    return applyEffects(show, this.previewBase(), this.previewFaders, this.effectTime(now))
+    return this.compose(show, this.preview, this.previewFaders, this.previewRaised, now)
   }
 
   /** 효과에 쓰는 시각. 배율을 바꿔도 그 순간 위상이 이어져서 효과가 튀지 않는다 */
@@ -154,7 +187,7 @@ export class Engine {
   }
 
   /** 효과를 뺀 값(씬 저장용: 효과는 씬에 따로 남는다) */
-  private previewBase(): Values { return layerScenes(this.show, this.preview, this.previewFaders, this.raised) }
+  private previewBase(): Values { return layerScenes(this.show, this.preview, this.previewFaders, this.previewRaised) }
 
   // 찾기 중에는 전체 밝기를 무시(0%여도 보여야 함). 블랙아웃은 그대로 우선.
   frame(now: number) {
@@ -163,7 +196,23 @@ export class Engine {
       if (!this.blackout) f[this.chTest.ch - 1] = this.chTest.value
       return f
     }
-    return buildFrame(this.show, this.output(now), this.find ? 1 : this.master * this.soundFactor(now), this.blackout)
+    const out = this.output(now)
+    const f = buildFrame(this.show, out, this.find ? 1 : this.master * this.soundFactor(now), this.blackout)
+    if (!this.find) this.holdAim(f, out)
+    return f
+  }
+
+  /** 팬·틸트 값이 없는 씬에서는 무빙을 마지막 방향에 세워 둔다(0 으로 돌아갔다가 다음에 켜질 때 빛을 내며 크게 돌지 않게) */
+  private holdAim(frame: Uint8Array, out: Values) {
+    for (const f of this.show.fixtures) {
+      if (f.direction !== 'pan_tilt') continue
+      const v = out[f.id]
+      if (v && ('pan' in v || 'tilt' in v)) { this.aimed[f.id] = v; continue }
+      for (const c of this.types.get(f.type)?.channels ?? []) {
+        const n = this.aimed[f.id]?.[c.attr]
+        if (n !== undefined && /^(pan|tilt)(_fine)?$/.test(c.attr)) frame[f.address + c.offset - 2] = n
+      }
+    }
   }
 
   /** 소리 반응 켜기/끄기. 끄면 바로 전체 밝기 그대로 */
@@ -193,13 +242,16 @@ export class Engine {
     this.scene(sceneId)
     if (!Number.isFinite(level)) return
     const v = Math.max(0, Math.min(1, level))
-    const target = this.faderMode === 'live' ? this.faders : this.previewFaders
-    if (!(target[sceneId] > 0) && v > 0) this.raised[sceneId] = ++this.tick
-    if (this.faderMode === 'live') {
-      this.faders = { ...this.currentFaders(now), [sceneId]: v }
-      this.faderFade = null
-    }
+    const n = ++this.tick
+    if (!(this.previewFaders[sceneId] > 0) && v > 0) this.previewRaised[sceneId] = n
     this.previewFaders = { ...this.previewFaders, [sceneId]: v }
+    if (this.faderMode !== 'live') return
+    // 페이드 중이면 넘어가기 전 상태에도 같이 넣는다: 만진 페이더는 바로 그 값, 나머지 페이드는 끝까지 간다
+    this.currentFaders(now)
+    for (let s: Side | undefined = this; s; s = s.fade?.from) {
+      if (!(s.faders[sceneId] > 0) && v > 0) s.raised = { ...s.raised, [sceneId]: n }
+      s.faders = { ...s.faders, [sceneId]: v }
+    }
   }
 
   /** 쇼에 있는 조명의 있는 채널만 받는다(원격에서 온 이상한 이름·값이 쌓이지 않게) */
@@ -213,7 +265,7 @@ export class Engine {
   /** 씬 버튼: 미리보기에서 그 씬 페이더만 100%, 나머지는 0. [적용]해야 나간다. */
   selectScene(sceneId: string) {
     this.scene(sceneId)
-    if (!(this.previewFaders[sceneId] > 0)) this.raised[sceneId] = ++this.tick
+    if (!(this.previewFaders[sceneId] > 0)) this.previewRaised[sceneId] = ++this.tick
     this.previewFaders = this.only(sceneId)
   }
 
@@ -231,16 +283,16 @@ export class Engine {
 
   apply(now: number, seconds: number) {
     const fadeSeconds = Math.max(0, Math.min(60, Number(seconds) || 0))
-    const from = this.currentFaders(now)
-    const changed = JSON.stringify(from) !== JSON.stringify(this.previewFaders)
+    this.startFade(now, fadeSeconds)
+    this.live = clone(this.preview)
     this.faders = { ...this.previewFaders }
-    this.faderFade = changed && fadeSeconds > 0 ? { from: { ...from }, start: now, ms: fadeSeconds * 1000 } : null
-    this.fadeTo(now, this.preview, fadeSeconds)
+    this.raised = { ...this.previewRaised }
   }
 
   cancel() {
     this.preview = clone(this.live)
     this.previewFaders = { ...this.faders }
+    this.previewRaised = { ...this.raised }
   }
 
   /** 지금 나가는 상태(페이드 중이면 끝났을 때 값). 갑자기 꺼졌을 때 이어가기용으로 메인이 몇 초마다 파일에 남긴다 */
@@ -257,11 +309,12 @@ export class Engine {
     this.faders = s.faders
     this.previewFaders = { ...s.faders }
     this.raised = s.raised
+    this.previewRaised = { ...s.raised }
     this.tick = Math.max(0, ...Object.values(s.raised))
     this.master = s.master
     this.blackout = s.blackout
     this.cue = s.cue
-    this.fade = this.faderFade = null
+    this.fade = null
     this.autoAt = null
     return true
   }
@@ -269,17 +322,15 @@ export class Engine {
   /**
    * 기본 조명: PREVIEW를 거치지 않고 바로 LIVE로. 그 씬 페이더만 100%, 손으로 조정한 값은 모두 지운다.
    */
-  // shortcut: 손으로 조정한 값은 페이드 없이 바로 사라짐, 튀는 게 거슬리면 화면 출력값 기준 페이드로 바꿈
   goScene(now: number, sceneId: string) {
     const s = this.scene(sceneId)
-    if (!(this.faders[sceneId] > 0)) this.raised[sceneId] = ++this.tick
-    const from = this.currentFaders(now)
+    this.startFade(now, s.fade_seconds)
+    this.raised = { [sceneId]: ++this.tick }
+    this.previewRaised = { ...this.raised }
     this.faders = this.only(sceneId)
     this.previewFaders = { ...this.faders }
-    this.faderFade = s.fade_seconds > 0 ? { from: { ...from }, start: now, ms: s.fade_seconds * 1000 } : null
     this.live = {}
     this.preview = {}
-    this.fade = null
   }
 
   /** 이음길 [씬 바꾸기]: 고른 씬으로 바로 LIVE. 노트북에서 조정하고 [적용] 안 한 값은 내보내지 않고 미리보기에 남긴다 */
@@ -417,19 +468,13 @@ export class Engine {
     this.show.scenes = this.show.scenes.filter((x) => x.id !== id)
     this.setCuelist(this.show.cuelist) // 지운 씬을 쓰던 순서 줄도 뺀다
     for (const o of this.show.other_cuelists ?? []) o.cuelist = o.cuelist.filter((c) => c.scene !== id)
-    for (const m of [this.faders, this.previewFaders, this.raised]) delete m[id]
+    for (const m of [this.faders, this.previewFaders, this.raised, this.previewRaised]) delete m[id]
     if (this.show.default_scene === id) delete this.show.default_scene
     if (this.effectDraft?.scene === id) this.effectDraft = null
   }
 
   private only(sceneId: string): Levels {
     return Object.fromEntries(this.show.scenes.map((x) => [x.id, x.id === sceneId ? 1 : 0]))
-  }
-
-  private fadeTo(now: number, target: Values, seconds: number) {
-    const from = this.current(now)
-    this.live = clone(target)
-    this.fade = seconds > 0 ? { from: clone(from), start: now, ms: seconds * 1000 } : null
   }
 
   private scene(id: string) {

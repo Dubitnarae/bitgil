@@ -42,7 +42,7 @@
 - `offset`: 조명의 시작 주소에서 몇 번째 채널인지 (1부터)
 - `attr`: 표준 이름 (`dimmer`, `dimmer_fine`, `red`, `green`, `blue`, `white`, `pan`, `pan_fine`, `tilt`, `tilt_fine`, `zoom`, `shutter`, `color_macro`, `cto`, `auto`, `auto_speed`, `dimmer_mode`, `id`, `pt_speed`, `cct`, `macro`, `effect`, `effect_rotation`, `reset`, `speed`)
 - `mix`: `HTP`(여러 씬 중 큰 값) 또는 `LTP`(마지막 값)
-- `fade`: `false`면 페이드 없이 바로 바뀌는 채널
+- `fade`: `false`면 페이드 없이 바로 바뀌는 채널 (셔터·초기화·매크로처럼 중간값이 다른 뜻인 채널은 이 표시와 상관없이 한 번에 바뀐다: `values.ts` SWITCH)
 - `locate`: 콘솔 라이브러리의 Locate 기본값. 셔터 값의 의미(열림/스트로브)는 기구마다 달라 실물 확인이 필요하다.
 - `beam_deg`: [가장 좁을 때, 가장 넓을 때] 빛 퍼짐 각도 (임시값)
 - 무빙 워시는 `pan_deg` 540, `tilt_deg` 270 (임시값)

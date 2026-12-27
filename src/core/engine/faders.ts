@@ -40,6 +40,8 @@ export function layerScenes(show: Show, base: Values, levels: Levels, order: Rec
       }
     }
   }
+  // 밝기를 손으로 정한 조명은 씬의 미세 밝기도 버린다(0 으로 내려도 미세 값이 남아 희미하게 켜져 있지 않게)
+  for (const [id, v] of Object.entries(base)) if ('dimmer' in v && !('dimmer_fine' in v) && out[id]) delete out[id].dimmer_fine
   return merge(out, base)
 }
 

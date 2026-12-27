@@ -34,6 +34,36 @@ export function lerpFixture(type: FixtureType, from: Record<string, number> = {}
   return out
 }
 
+/** 고르는 채널: 중간값이 다른 뜻(스트로브·초기화·프로그램)이라 섞지 않고 한 번에 바꾼다. 쇼 파일의 fade 표시보다 우선 */
+const SWITCH = new Set(['shutter', 'reset', 'macro', 'color_macro', 'auto', 'effect', 'dimmer_mode', 'id'])
+
+/**
+ * 완성된 두 조명 상태를 섞는다(씬 전환). 한쪽에만 값이 있을 때:
+ * - 밝기는 없는 쪽을 0(꺼짐)으로
+ * - 새 상태에 없는 색·방향은 지금 값 유지(어두워지는 동안 색이 변하거나 돌지 않게)
+ * - 꺼져 있던 조명의 색·방향은 처음부터 새 값(켜지면서 돌거나 색이 변하지 않게)
+ */
+export function mixFixture(type: FixtureType, from: Record<string, number> = {}, to: Record<string, number> = {}, t: number) {
+  const a = { ...from }, b = { ...to }
+  for (const v of [a, b]) for (const base of FINE_PAIRS) if (base in v) v[base + '_fine'] ??= v[base] // value16 과 같은 규칙
+  const lit = value16(from, 'dimmer') > 0
+  for (const attr of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const dim = attr === 'dimmer' || attr === 'dimmer_fine'
+    b[attr] ??= dim ? 0 : a[attr]
+    a[attr] ??= dim || lit ? 0 : b[attr]
+  }
+  const out = lerpFixture(type, a, b, t)
+  for (const attr of SWITCH) if (attr in out) out[attr] = b[attr]
+  if ('shutter' in out) {
+    // 열림은 바로, 닫힘은 페이드가 끝날 때(빛이 페이드 없이 뚝 꺼지지 않게). 새 상태에 셔터 값이 없으면 연다(스트로브가 남지 않게)
+    const open = type.shutter_open_at_255 ? 255 : 0
+    const next = to.shutter ?? open
+    out.shutter = next === 255 - open ? a.shutter : next
+  }
+  for (const base of FINE_PAIRS) if (!type.channels.some((c) => c.attr === base + '_fine')) delete out[base + '_fine']
+  return out
+}
+
 /** 16비트 값(0~65535). 미세 채널이 없으면 굵은 값만으로 계산. */
 export const value16 = (v: Record<string, number> | undefined, base: string) =>
   (((v?.[base] ?? 0) << 8) | (v?.[base + '_fine'] ?? v?.[base] ?? 0))

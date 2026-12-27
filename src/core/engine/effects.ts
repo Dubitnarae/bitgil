@@ -9,7 +9,8 @@ import type { Levels } from './faders'
  * - repeat(반복): 조명 줄 안에서 물결이 몇 번 되풀이되는지
  * - spread(퍼짐) 0~100%: 0 = 모두 같이, 100 = 한 물결 안에서 조명마다 고르게 어긋남
  * 조명 순서(fixtures) = 고른 순서 = 물결이 지나가는 순서.
- * 페이더를 내리면 씬 밝기가 줄어 효과도 같이 줄고, 블랙아웃·전체 밝기는 프레임에서 그 위에 곱한다.
+ * 밝기 효과(물결·깜빡임)는 그 씬이 만든 밝기에만 건다(dimScenes): 페이더를 내리면 같이 줄고, 다른 씬이나 손으로 정한 밝기는 안 흔든다.
+ * 색 돌기·무빙 원은 겹친 뒤의 값에 얹는다(applyEffects). 블랙아웃·전체 밝기는 프레임에서 그 위에 곱한다.
  */
 
 /** 조명 i(0부터)의 지금 위상(0~1 = 한 바퀴) */
@@ -64,7 +65,28 @@ function put16(out: Record<string, number>, attr: string, v16: number, hasFine: 
   if (hasFine) out[attr + '_fine'] = v & 255
 }
 
-/** 켜진(페이더 > 0) 씬의 효과를 값에 얹은 새 값. 효과가 없으면 같은 객체를 돌려준다. */
+/** 켜진(페이더 > 0) 씬의 값에 그 씬의 밝기 효과를 건 쇼(원본은 그대로). 페이더를 겹치기 전에 부른다 */
+export function dimScenes(show: Show, levels: Levels, now: number): Show {
+  const dims = (e: Effect) => e.type === 'wave' || e.type === 'flash'
+  if (!show.scenes.some((s) => (levels[s.id] ?? 0) > 0 && s.effects?.some(dims))) return show
+  return { ...show, scenes: show.scenes.map((s) => {
+    if (!((levels[s.id] ?? 0) > 0) || !s.effects?.some(dims)) return s
+    const values = { ...s.values }
+    for (const e of s.effects.filter(dims)) e.fixtures.forEach((id, i) => {
+      const v = values[id]
+      if (!v || !('dimmer' in v)) return // 밝기 값이 없으면(꺼진 조명) 건드리지 않는다
+      const phase = effectPhase(e, i, now)
+      const f = e.type === 'flash' ? flashFactor(e, phase) : waveFactor(e, phase)
+      if ('dimmer_fine' in v) {
+        const d = Math.round(value16(v, 'dimmer') * f)
+        values[id] = { ...v, dimmer: d >> 8, dimmer_fine: d & 255 }
+      } else values[id] = { ...v, dimmer: Math.round(v.dimmer * f) }
+    })
+    return { ...s, values }
+  }) }
+}
+
+/** 켜진(페이더 > 0) 씬의 색 돌기·무빙 원을 값에 얹은 새 값. 없으면 같은 객체를 돌려준다. */
 export function applyEffects(show: Show, values: Values, levels: Levels, now: number): Values {
   const active = show.scenes.filter((s) => (levels[s.id] ?? 0) > 0 && s.effects?.length)
   if (!active.length) return values
@@ -90,14 +112,7 @@ export function applyEffects(show: Show, values: Values, levels: Levels, now: nu
           if (!v || !('red' in v || 'green' in v || 'blue' in v)) return // 색 값이 없는 조명(흰색 전용 등)은 그대로
           const [red, green, blue] = colorAt(e, phase, [v.red ?? 0, v.green ?? 0, v.blue ?? 0])
           out[id] = { ...v, red, green, blue }
-          return
         }
-        if (!v || !('dimmer' in v)) return // 밝기 값이 없으면(꺼진 조명) 건드리지 않는다
-        const f = e.type === 'flash' ? flashFactor(e, phase) : waveFactor(e, phase)
-        if ('dimmer_fine' in v) {
-          const d = Math.round(value16(v, 'dimmer') * f)
-          out[id] = { ...v, dimmer: d >> 8, dimmer_fine: d & 255 }
-        } else out[id] = { ...v, dimmer: Math.round(v.dimmer * f) }
       })
     }
   }

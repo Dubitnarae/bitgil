@@ -388,7 +388,12 @@ api.xhdImport = async () => {
   const r = await dialog.showOpenDialog(win, { title: '콘솔 백업에서 씬 불러오기', filters: xhdFilter, properties: ['openFile'] })
   if (r.canceled || !r.filePaths[0]) return ''
   try {
-    const { replaced, added } = mergeScenes(engine.show, xhdToScenes(readFileSync(r.filePaths[0]), engine.show))
+    // 파일 창이 떠 있는 동안 편집 모드가 닫혔을 수 있다
+    if (!edit.isOpen(Date.now())) return '편집 모드가 닫혀 불러오지 않았습니다. 다시 열고 해 주세요'
+    const scenes = xhdToScenes(readFileSync(r.filePaths[0]), engine.show)
+    const on = scenes.filter((s) => engine.faders[s.id] > 0)
+    if (on.length) return `지금 켜져 있는 씬(${on.map((s) => sceneName(s.id)).join(', ')})이 들어 있어 불러오지 않았습니다. 실제 조명이 바로 바뀌므로 다른 씬으로 바꾼 뒤 불러와 주세요`
+    const { replaced, added } = mergeScenes(engine.show, scenes)
     showChanged()
     return `불러왔습니다: 새 씬 ${added}개, 같은 번호라 값을 바꾼 씬 ${replaced}개 (이전 쇼는 백업 폴더에 있음)`
   } catch (err) { return `불러오지 못했습니다: ${err instanceof Error ? err.message : err}` }

@@ -43,7 +43,7 @@ export function ScenePanel({ show, st, fade, setFade, selected, thumb }: Props) 
       </div>
       {st.saveError && <p className="warn">{st.saveError}</p>}
       {!st.editMode && <p className="hint">운영 모드: 임시 씬만 저장·고칠 수 있습니다. 정식 씬은 [편집 모드]에서.</p>}
-      {manage && <SceneManager show={show} edit={st.editMode} selected={selected} thumb={thumb} />}
+      {manage && <SceneManager show={show} edit={st.editMode} selected={selected} thumb={thumb} on={st.faders} />}
     </section>
   )
 }
