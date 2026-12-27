@@ -95,7 +95,10 @@ export function runCommand(e: Engine, c: Command, now: number): 'showChanged' | 
     case 'set': return e.setPreview(c.ids, c.attr, c.value)
     case 'selectScene': return e.selectScene(c.id)
     case 'clearManual': return e.clearManual(c.ids, c.attrs)
-    case 'apply': return e.apply(now, c.fade)
+    case 'apply':
+      // 다른 씬을 켜면 손으로 고른 것이므로 자동 진행은 멈춘다(밝기·색만 고친 것은 계속)
+      if (e.show.scenes.some((s) => e.faders[s.id] > 0 !== e.previewFaders[s.id] > 0)) e.autoAt = null
+      return e.apply(now, c.fade)
     case 'cancel': return e.cancel()
     case 'blackout': return e.setBlackout(now, !!c.on)
     case 'master': if (Number.isFinite(c.value)) e.master = Math.max(0, Math.min(1, c.value)); return
@@ -113,6 +116,7 @@ export function runCommand(e: Engine, c: Command, now: number): 'showChanged' | 
       const scene = e.show.scenes.find((s) => s.id === e.show.default_scene) ?? e.show.scenes[0]
       if (scene) e.goScene(now, scene.id)
       e.blackout = false
+      e.autoAt = null // 잠시 뒤 다음 줄로 저절로 넘어가지 않게
       e.setSound(false) // 기본 조명 = 안전한 처음 상태(설교 중 소리 반응이 켜져 있던 사고도 이걸로 끝)
     }
   }

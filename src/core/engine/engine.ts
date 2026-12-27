@@ -17,6 +17,20 @@ interface Side {
 /** 페이드 중에 또 페이드를 시작한 것이 이보다 많이 쌓이면 가장 오래된 상태는 버린다(계산이 25ms 를 넘지 않게) */
 const MAX_FADES = 6
 
+/** 순서 목록을 고친 뒤 i번째 줄이 몇 번째가 됐는지. 그 줄이 없어졌으면 그 앞줄(없으면 -1) */
+function moveCue(old: CueStep[], next: CueStep[], i: number): number {
+  if (i < 0) return -1
+  const same = (a?: CueStep, b?: CueStep) => !!a && !!b && a.scene === b.scene && a.fade === b.fade && a.auto === b.auto
+  const short = Math.min(old.length, next.length)
+  let head = 0, tail = 0 // 앞·뒤에서 그대로인 줄 수
+  while (head < short && same(old[head], next[head])) head++
+  while (tail < short - head && same(old[old.length - 1 - tail], next[next.length - 1 - tail])) tail++
+  if (i < head) return i
+  if (i >= old.length - tail) return i + next.length - old.length
+  const at = next.findIndex((c, j) => j >= head && j < next.length - tail && c.scene === old[i].scene)
+  return at >= 0 ? at : moveCue(old, next, i - 1)
+}
+
 /**
  * 상태 엔진. LIVE(실제로 나가는 값)와 PREVIEW(편집 중인 값)를 따로 가진다.
  * 운영 모드 규칙: 모든 변경은 PREVIEW로, [적용]을 눌러야 LIVE로 페이드.
@@ -33,6 +47,8 @@ export class Engine implements Side {
   previewFaders: Levels = {}
   faderMode: FaderMode = 'live'
   cue = -1 // 순서 목록에서 마지막으로 미리보기에 올린 줄(-1 = 아직 시작 전)
+  liveCue = -1 // 실제로 나간 줄. 폰의 [다음]·[이전]과 자동 진행은 여기서 센다
+  private picked = false // 미리보기 씬을 순서가 아니라 손으로 골랐는지(아직 [적용] 안 함)
   autoAt: number | null = null // 자동 진행 중이면 다음 줄로 넘어갈 시각(null = 꺼짐)
   find: string | null = null // 조명 찾기: 이 조명만 Locate 값으로 켜고 나머지는 끈다(바로 LIVE)
   findSet: Record<string, number> = {} // 기능 점검: 찾는 조명의 채널 값을 Locate 대신 이 값으로
@@ -252,7 +268,7 @@ export class Engine implements Side {
     const n = ++this.tick
     if (!(this.previewFaders[sceneId] > 0) && v > 0) this.previewRaised[sceneId] = n
     this.previewFaders = { ...this.previewFaders, [sceneId]: v }
-    if (this.faderMode !== 'live') return
+    if (this.faderMode !== 'live') { this.picked = true; return }
     // 페이드 중이면 넘어가기 전 상태에도 같이 넣는다: 만진 페이더는 바로 그 값, 나머지 페이드는 끝까지 간다
     this.currentFaders(now)
     for (let s: Side | undefined = this; s; s = s.fade?.from) {
@@ -274,6 +290,7 @@ export class Engine implements Side {
     this.scene(sceneId)
     if (!(this.previewFaders[sceneId] > 0)) this.previewRaised[sceneId] = ++this.tick
     this.previewFaders = this.only(sceneId)
+    this.picked = true
   }
 
   /** 손으로 조정한 값 지우기(미리보기). ids가 없으면 전부, attrs가 있으면 그 속성만. */
@@ -294,9 +311,13 @@ export class Engine implements Side {
     this.live = clone(this.preview)
     this.faders = { ...this.previewFaders }
     this.raised = { ...this.previewRaised }
+    this.liveCue = this.cue
+    this.picked = false
   }
 
   cancel() {
+    this.cue = this.liveCue
+    this.picked = false
     this.preview = clone(this.live)
     this.previewFaders = { ...this.faders }
     this.previewRaised = { ...this.raised }
@@ -304,7 +325,7 @@ export class Engine implements Side {
 
   /** 지금 나가는 상태(페이드 중이면 끝났을 때 값). 갑자기 꺼졌을 때 이어가기용으로 메인이 몇 초마다 파일에 남긴다 */
   snapshot(): Snapshot {
-    return { live: clone(this.live), faders: { ...this.faders }, raised: { ...this.raised }, master: this.master, blackout: this.blackout, cue: this.cue }
+    return { live: clone(this.live), faders: { ...this.faders }, raised: { ...this.raised }, master: this.master, blackout: this.blackout, cue: this.liveCue }
   }
 
   /** 이어가기: 남겨 둔 상태를 바로 LIVE로(페이드 없음). 자동 진행은 이어가지 않는다(혼자 넘어가지 않게). 쓸 수 없는 파일이면 false */
@@ -319,8 +340,12 @@ export class Engine implements Side {
     this.previewRaised = { ...s.raised }
     this.tick = Math.max(0, ...Object.values(s.raised))
     this.master = s.master
-    this.blackout = s.blackout
-    this.cue = s.cue
+    this.blackout ||= s.blackout // 지금 블랙아웃을 켜 두었으면 풀지 않는다
+    this.cue = this.liveCue = s.cue
+    this.picked = false
+    this.setSound(false)
+    this.chTest = null
+    this.find = null
     this.fade = null
     this.autoAt = null
     return true
@@ -338,6 +363,7 @@ export class Engine implements Side {
     this.previewFaders = { ...this.faders }
     this.live = {}
     this.preview = {}
+    this.picked = false
   }
 
   /** 이음길 [씬 바꾸기]: 고른 씬으로 바로 LIVE. 노트북에서 조정하고 [적용] 안 한 값은 내보내지 않고 미리보기에 남긴다 */
@@ -385,46 +411,53 @@ export class Engine implements Side {
     if (!step) throw new Error(`순서 목록에 ${i + 1}번째 줄이 없음`)
     this.selectScene(step.scene)
     this.cue = i
+    this.picked = false
   }
 
   /** 폰 [다음 씬]·[이전 씬]: 순서 목록 다음(이전) 줄을 올리고 그 줄 페이드로 바로 [적용]. 끝(처음)이면 아무것도 안 함. */
-  goNextCue(now: number) { this.goCue(now, this.cue + 1) }
-  goPrevCue(now: number) { this.goCue(now, this.cue - 1) }
+  goNextCue(now: number) { this.goCue(now, this.liveCue + 1) }
+  goPrevCue(now: number) { this.goCue(now, this.liveCue - 1) }
   private goCue(now: number, i: number) {
     const step = this.show.cuelist[i]
     if (!step) return
     // 없는 씬이면 자동 진행만 멈춘다(출력 루프가 부르므로 오류를 던지면 조명이 멈춤)
     if (!this.show.scenes.some((s) => s.id === step.scene)) { this.autoAt = null; return }
-    // 노트북에서 손으로 조정하고 [적용] 안 한 값은 내보내지 않고, 미리보기에 그대로 남겨 둔다
+    // 노트북에서 손으로 조정하거나 고르고 [적용] 안 한 것은 내보내지 않고, 미리보기에 그대로 남겨 둔다
     const pending = this.preview
+    const picked = this.picked && { faders: this.previewFaders, raised: { ...this.previewRaised } }
     this.preview = clone(this.live)
     this.loadCue(i)
     this.apply(now, step.fade)
     this.preview = pending
+    if (picked) { this.previewFaders = picked.faders; this.previewRaised = picked.raised; this.picked = true }
     // 자동 진행 중: 이 줄에 초가 있으면 그 뒤 다음 줄로, 없거나 마지막 줄이면 멈춤
     const auto = step.auto
     if (this.autoAt !== null) this.autoAt = auto && this.show.cuelist[i + 1] ? now + auto * 1000 : null
   }
 
-  /** 자동 진행 시작(다음 줄부터 바로 실제 조명) / 멈춤 */
+  /** 자동 진행 시작(목록에서 고른 줄의 다음 줄부터 바로 실제 조명) / 멈춤 */
   setAuto(now: number, on: boolean) {
     this.autoAt = null
     if (!on || !this.show.cuelist[this.cue + 1]) return
     this.autoAt = now
-    this.goNextCue(now)
+    this.goCue(now, this.cue + 1)
   }
 
   /** 출력 루프가 부른다: 시간이 되면 다음 줄로. 블랙아웃을 켜면 자동 진행도 멈춘다(비상 때 혼자 바뀌지 않게) */
   tickAuto(now: number) {
     if (this.autoAt === null) return
     if (this.blackout) this.autoAt = null
-    else if (now >= this.autoAt) this.goNextCue(now)
+    else if (now < this.autoAt) return
+    else if (this.show.cuelist[this.liveCue + 1]) this.goNextCue(now)
+    else this.autoAt = null // 남은 줄을 지웠다. 켜 두면 나중에 줄을 추가하는 순간 실제 조명이 바뀐다
   }
 
   /** 순서 목록 통째로 바꾸기(추가·삭제·순서·페이드). 없는 씬은 뺀다. */
   setCuelist(list: CueStep[]) {
+    const old = this.show.cuelist
     this.show.cuelist = cleanCuelist(this.show, list)
-    this.cue = Math.min(this.cue, this.show.cuelist.length - 1)
+    this.cue = moveCue(old, this.show.cuelist, this.cue)
+    this.liveCue = moveCue(old, this.show.cuelist, this.liveCue)
   }
 
   /** 지금 쓰는 순서 목록 이름 */
@@ -437,7 +470,7 @@ export class Engine implements Side {
     if (!pick || !Array.isArray(pick.cuelist)) throw new Error(`순서 목록을 찾을 수 없음: ${i}`)
     others[i] = { name: this.cuelistName(), cuelist: this.show.cuelist }
     this.show.cuelist_name = pick.name
-    this.cue = -1
+    this.cue = this.liveCue = -1
     this.setCuelist(pick.cuelist)
     this.autoAt = null
   }
@@ -447,7 +480,7 @@ export class Engine implements Side {
     this.show.other_cuelists = [...(this.show.other_cuelists ?? []), { name: this.cuelistName(), cuelist: this.show.cuelist }]
     this.show.cuelist = []
     this.show.cuelist_name = cleanName(name) || '새 순서'
-    this.cue = -1
+    this.cue = this.liveCue = -1
     this.autoAt = null
   }
 
@@ -462,7 +495,7 @@ export class Engine implements Side {
     if (next) this.show.cuelist_name = next.name
     else delete this.show.cuelist_name
     if (!this.show.other_cuelists?.length) delete this.show.other_cuelists
-    this.cue = -1
+    this.cue = this.liveCue = -1
     this.autoAt = null
   }
 

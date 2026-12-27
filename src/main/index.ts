@@ -79,6 +79,7 @@ setInterval(() => {
   try {
     const snap = engine.snapshot()
     if (resumeOffer && isDark(snap)) return // 묻는 중에 또 꺼져도 앞의 기록이 남게
+    resumeOffer = null // 이미 다른 조명을 켰으면 그만 묻는다(한참 뒤 눌러 옛 조명으로 튀지 않게)
     lastState.save(snap)
   } catch (err) { logError('이어가기 기록', err) }
 }, 2000)
@@ -169,10 +170,10 @@ function phoneState(): PhoneState {
   const top = Object.entries(f).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1])[0]
   return {
     scene: top ? sceneName(top[0]) + (engine.show.scenes.find((s) => s.id === top[0])?.effects?.length ? ' 〰' : '') : '없음',
-    cue: engine.cue,
+    cue: engine.liveCue,
     total: engine.show.cuelist.length,
-    next: sceneName(engine.show.cuelist[engine.cue + 1]?.scene),
-    prev: sceneName(engine.show.cuelist[engine.cue - 1]?.scene),
+    next: sceneName(engine.show.cuelist[engine.liveCue + 1]?.scene),
+    prev: sceneName(engine.show.cuelist[engine.liveCue - 1]?.scene),
     listName: engine.cuelistName(),
     list: engine.show.cuelist.map((c) => ({ name: sceneName(c.scene), fade: c.fade })),
     blackout: engine.blackout,
@@ -220,7 +221,7 @@ function phoneSetup(c: unknown): string {
 // 폰에서 누른 것을 노트북 화면에 잠깐 알린다(노트북 앞 사람이 놀라지 않게)
 let phoneNote = { text: '', at: 0 }
 function phoneCmd(c: PhoneCmd) {
-  const cueName = (d: number) => sceneName(engine.show.cuelist[engine.cue + d]?.scene) || '없음'
+  const cueName = (d: number) => sceneName(engine.show.cuelist[engine.liveCue + d]?.scene) || '없음'
   phoneNote = { text: c.c === 'blackout' ? (c.on ? '블랙아웃' : '블랙아웃 해제') : c.c === 'default' ? '기본 조명' : c.c === 'master' ? `전체 밝기 ${Math.round(c.value * 100)}%` : c.c === 'prev' ? `이전 씬 — ${cueName(-1)}` : c.c === 'autoStop' ? '자동 진행 멈춤' : `다음 씬 — ${cueName(1)}`, at: Date.now() }
   try {
     if (c.c === 'blackout') runCommand(engine, { t: 'blackout', on: c.on }, Date.now())

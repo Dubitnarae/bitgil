@@ -73,7 +73,7 @@ export function CuePanel({ show, st, setFade }: Props) {
           <div className="apply">
             {st.autoAt !== null
               ? <button className="on" onClick={() => send({ t: 'autoCue', on: false })}>■ 자동 멈춤 · 다음까지 {left}초</button>
-              : <button disabled={next >= list.length} title="다음 줄부터 바로 실제 조명으로 나가고, 줄마다 정한 초가 지나면 다음 줄로 넘어갑니다. 초를 안 정한 줄에서 멈춥니다. 블랙아웃이나 순서를 손으로 고르면 멈춥니다."
+              : <button disabled={next >= list.length} title="다음 줄부터 바로 실제 조명으로 나가고, 줄마다 정한 초가 지나면 다음 줄로 넘어갑니다. 초를 안 정한 줄에서 멈춥니다. 블랙아웃·기본 조명을 누르거나, 순서를 손으로 고르거나, 다른 씬을 [적용]하면 멈춥니다."
                   onClick={() => send({ t: 'autoCue', on: true })}>▶ 자동 진행 (다음 줄부터 바로 실제 조명)</button>}
           </div>
         </>

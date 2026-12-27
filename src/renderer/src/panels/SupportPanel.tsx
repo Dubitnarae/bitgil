@@ -58,6 +58,7 @@ export function SupportPanel({ st, onClose }: { st: State; onClose: () => void }
             <b>제안: {c.proposal.title}</b>
             <ul>{c.proposal.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
             <p>이유: {c.proposal.reason}</p>
+            {st.pending && c.proposal.status === 'open' && !dev && <p className="warn">노트북에 [적용] 안 한 변경이 있습니다. 제안이 미리보기를 바꾸면 그것과 섞입니다.</p>}
             {c.proposal.status !== 'open' ? <b>{c.proposal.status === 'applied' ? '적용함 ✓' : '거절함'}</b>
               : dev ? <span className="hint">현장의 답을 기다리는 중</span>
               : <div className="apply">
