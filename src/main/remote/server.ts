@@ -130,10 +130,11 @@ export function startRemote(opts: {
     }
     if (req.method === 'POST' && url.pathname === '/cmd') {
       const c = url.searchParams.get('c')
-      const v = Number(url.searchParams.get('v'))
+      const raw = url.searchParams.get('v')
+      const v = Number(raw)
       if (c === 'next' || c === 'prev' || c === 'default' || c === 'autoStop') opts.run({ c })
       else if (c === 'blackout') opts.run({ c, on: url.searchParams.get('on') === '1' })
-      else if (c === 'master' && url.searchParams.get('v') !== '' && Number.isFinite(v)) opts.run({ c, value: Math.max(0, Math.min(1, v / 100)) })
+      else if (c === 'master' && raw && Number.isFinite(v)) opts.run({ c, value: Math.max(0, Math.min(1, v / 100)) })
       else { res.writeHead(400); return res.end() }
       res.writeHead(204)
       return res.end()

@@ -2,6 +2,9 @@ import { execFile } from 'node:child_process'
 import { usb } from 'usb'
 import { newStats, type DmxOutput } from './output'
 
+/** 이름만으로 부르면 PATH 에 있는 다른 파일이 실행될 수 있어 전체 경로로 */
+export const POWERSHELL = `${process.env.SystemRoot ?? 'C:\\Windows'}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`
+
 /** uDMX(Anyma 호환) 장치 번호 */
 export const UDMX_VID = 0x16c0
 export const UDMX_PID = 0x05dc
@@ -21,7 +24,7 @@ const PNP_QUERY = String.raw`Get-CimInstance Win32_PnPEntity -Filter "PNPDeviceI
 /** 드라이버 상태 확인(약 1초). Windows 가 아니거나 실패하면 none */
 export function checkDriver(): Promise<DriverState> {
   if (process.platform !== 'win32') return Promise.resolve('none')
-  return new Promise((ok) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', PNP_QUERY], { timeout: 10000, windowsHide: true }, (err, out) => {
+  return new Promise((ok) => execFile(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', PNP_QUERY], { timeout: 10000, windowsHide: true }, (err, out) => {
     if (err) return ok('none')
     try {
       const j = out.trim() ? JSON.parse(out) : []

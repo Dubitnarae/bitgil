@@ -27,5 +27,5 @@ export function autoQuality(cores: number, memGB: number): Quality {
 }
 
 export function resolveQuality(set: QualitySetting, cores: number, memGB: number): Quality {
-  return set === 'auto' ? autoQuality(cores, memGB) : set
+  return Object.hasOwn(PRESETS, set) ? (set as Quality) : autoQuality(cores, memGB) // 모르는 값(고친 설정 파일·원격)도 자동으로
 }

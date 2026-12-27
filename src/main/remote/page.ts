@@ -141,7 +141,7 @@ function draw(){
   $('pv').textContent='◀ 이전 씬'+(st.prev?' ('+st.prev+')':'');
   $('mVal').textContent=Math.round(st.master*100)+'%';
   if(document.activeElement!==$('mRange')&&!mT)$('mRange').value=Math.round(st.master*100); // 끄는 중에는 덮어쓰지 않게
-  var cs=st.list.map(function(c,i){return '<li'+(i===st.cue?' class="now"':'')+'>'+esc(c.name)+' <span class="hint">'+c.fade+'초</span></li>'}).join('');
+  var cs=st.list.map(function(c,i){return '<li'+(i===st.cue?' class="now"':'')+'>'+esc(c.name)+' <span class="hint">'+esc(c.fade)+'초</span></li>'}).join('');
   $('lname').textContent=st.listName||'';
   $('cues').innerHTML=cs||'<span class="hint">비어 있음 (노트북 편집 모드에서 추가)</span>';
   $('bo').className=st.blackout?'on':'';
@@ -241,7 +241,7 @@ function drawSetup(){
   var nv=s.fixtures.filter(function(x){return x.verified}).length;
   $('fCount').textContent=$('vCount').textContent='확인됨 '+nv+' / '+s.fixtures.length+'대';
   var sig=s.fixtures.map(function(x){return x.id+x.verified}).join();
-  if(sig!==listSig){listSig=sig;$('fList').innerHTML=s.fixtures.map(function(x){return '<option value="'+x.id+'">'+(x.verified?'✓ ':'· ')+x.id+' ('+x.batten+')</option>'}).join('')}
+  if(sig!==listSig){listSig=sig;$('fList').innerHTML=s.fixtures.map(function(x){return '<option value="'+esc(x.id)+'">'+(x.verified?'✓ ':'· ')+esc(x.id)+' ('+esc(x.batten)+')</option>'}).join('')}
   if(f){
     $('fList').value=f.id;
     $('fId').textContent=f.id;
@@ -257,7 +257,7 @@ function drawSetup(){
       var a=f.aim||{x:f.position.x,y:0,z:f.position.z};
       ['x','y','z'].forEach(function(k){$('p'+k).value=f.position[k];$('m'+k).value=a[k]});
       var same=s.fixtures.filter(function(o){return o.id!==f.id&&o.batten===f.batten}),other=s.fixtures.filter(function(o){return o.id!==f.id&&o.batten!==f.batten});
-      $('swap').innerHTML='<optgroup label="같은 줄 ('+f.batten+')">'+same.map(function(o){return '<option>'+o.id+'</option>'}).join('')+'</optgroup><optgroup label="다른 줄">'+other.map(function(o){return '<option value="'+o.id+'">'+o.id+' ('+o.batten+')</option>'}).join('')+'</optgroup>';
+      $('swap').innerHTML='<optgroup label="같은 줄 ('+esc(f.batten)+')">'+same.map(function(o){return '<option>'+esc(o.id)+'</option>'}).join('')+'</optgroup><optgroup label="다른 줄">'+other.map(function(o){return '<option value="'+esc(o.id)+'">'+esc(o.id)+' ('+esc(o.batten)+')</option>'}).join('')+'</optgroup>';
     }
   }
   vis('chOff',!s.chTest);vis('chOn',!!s.chTest);

@@ -74,6 +74,7 @@ function describe(show: Show, c: Command): string {
     case 'selectScene': return `미리보기에 씬 ${scene(c.id)} 올리기 — 실제 조명은 그대로`
     case 'set': {
       if (!Array.isArray(c.ids) || !c.ids.length) bad('조명을 안 고름')
+      if (new Set(c.ids).size !== c.ids.length) bad('같은 조명이 두 번 있음')
       for (const id of c.ids) {
         const type = show.fixture_types.find((t) => t.id === fixture(id).type)
         if (!type?.channels.some((ch) => ch.attr === c.attr)) bad(`조명 ${id}에 없는 항목 ${c.attr}`)

@@ -37,7 +37,7 @@ export function ScenePanel({ show, st, fade, setFade, selected, thumb }: Props) 
 
       <p className="hint">지금 미리보기 화면에 보이는 조명을 씬으로 저장합니다(3D 미리보기 화면이면 그림도 같이 찍혀 씬 버튼에 보입니다).</p>
       <div className="apply">
-        <input className="name" placeholder="씬 이름 (예: 설교)" value={name} onChange={(e) => setName(e.target.value)} />
+        <input className="name" placeholder="씬 이름 (예: 설교)" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
         {st.editMode && <button onClick={() => save(false)}>새 씬으로 저장</button>}
         <button onClick={() => save(true)}>임시 씬으로 저장</button>
       </div>

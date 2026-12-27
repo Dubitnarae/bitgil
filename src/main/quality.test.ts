@@ -15,4 +15,7 @@ describe('화면 품질', () => {
     expect(resolveQuality('low', 16, 32)).toBe('low')
     expect(resolveQuality('auto', 16, 32)).toBe('high')
   })
+  it('모르는 값은 자동으로', () => {
+    for (const v of ['x', '', null, 'constructor', {}]) expect(resolveQuality(v as never, 4, 4)).toBe('low')
+  })
 })

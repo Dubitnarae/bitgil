@@ -7,12 +7,12 @@ import { join } from 'node:path'
 import { Engine } from '../core/engine/engine'
 import { VirtualOutput } from './dmx/output'
 import { UsbDmxOutput, listPorts, type DmxType } from './dmx/enttec'
-import { UdmxOutput, checkDriver } from './dmx/udmx'
+import { POWERSHELL, UdmxOutput, checkDriver } from './dmx/udmx'
 import { ConnTest } from './dmx/conntest'
 import { execFile } from 'node:child_process'
 import { runCommand, type Command } from './commands'
 import { loadSettings, saveSettings } from './settings'
-import { listBackups, loadShowFile, parseShow, restoreBackup, saveShowFile } from './showfile'
+import { listBackups, loadShowFile, openShow, restoreBackup, saveShowFile } from './showfile'
 import { allowedInOperation, canSetPinEnabled, canUnlock, checkPin, EditMode, hashPin, isPin } from './editmode'
 import { randomBytes, randomInt } from 'node:crypto'
 import { IEUM_PORT, lanUrls, startRemote, type PhoneCmd, type PhoneState } from './remote/server'
@@ -87,9 +87,10 @@ app.on('will-quit', () => lastState.clear())
 let connTest: ConnTest | null = null
 let connTestResult = ''
 function startConnTest(secs: number) {
+  if (!Number.isFinite(secs)) return
   if (secs <= 0) return finishConnTest(Date.now())
   if (connTest) return
-  connTest = new ConnTest(enttec, Date.now(), secs * 1000, enttec.enabled)
+  connTest = new ConnTest(enttec, Date.now(), Math.min(secs, 600) * 1000, enttec.enabled)
   connTestResult = ''
   enttec.setEnabled(true)
   keepAwake()
@@ -239,7 +240,11 @@ setInterval(() => {
     output.send(frame)
     enttec.send(frame)
     if (connTest?.tick(Date.now(), enttec.connected)) finishConnTest(Date.now())
-  } catch (err) { logError('출력 루프', err) }
+  } catch (err) {
+    logError('출력 루프', err)
+    // 계산이 안 되는 상태여도 블랙아웃은 나가야 한다
+    if (engine.blackout) { const dark = new Uint8Array(512); output.send(dark); enttec.send(dark) }
+  }
 }, 25)
 
 /** 편집 모드가 닫히면(직접 닫기·10분 경과) 조명 찾기도 끝내고 원래 조명으로 돌아간다 */
@@ -343,7 +348,7 @@ api.udmxInstallDriver = () => {
   const dir = app.isPackaged ? join(process.resourcesPath, 'zadig') : join(app.getAppPath(), 'vendor', 'zadig')
   const q = (s: string) => `'${s.replace(/'/g, "''")}'` // PowerShell 작은따옴표 문자열(경로에 ' 가 있어도 안전하게)
   const ps = `Start-Process -FilePath ${q(join(dir, 'zadig-2.9.exe'))} -WorkingDirectory ${q(dir)} -Verb RunAs -Wait`
-  return new Promise<string>((ok) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true }, (err) => {
+  return new Promise<string>((ok) => execFile(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true }, (err) => {
     udmx.recheckDriver()
     ok(err ? '드라이버 설치 창을 열지 못했습니다 (확인 창에서 [아니요]를 눌렀거나 파일이 없음)' : '')
   }))
@@ -426,7 +431,7 @@ api.showImport = async () => {
   const r = await dialog.showOpenDialog(win, { title: '쇼 파일 가져오기', filters: showFilter, properties: ['openFile'] })
   if (r.canceled || !r.filePaths[0]) return ''
   try {
-    saveShowFile(showDir, parseShow(readFileSync(r.filePaths[0], 'utf-8'))) // 지금 쇼는 백업 폴더로
+    saveShowFile(showDir, openShow(readFileSync(r.filePaths[0], 'utf-8'))) // 지금 쇼는 백업 폴더로
   } catch (err) { return `가져오지 못했습니다: ${err instanceof Error ? err.message : err}` }
   // 씬·조명이 통째로 바뀌므로 엔진을 새로 만들도록 다시 켠다(옛 값·페이더가 섞이지 않게). app.exit 는 will-quit 가 없어 직접 지움
   lastState.clear()
@@ -468,6 +473,7 @@ function runSend(c: Command): void {
   if (c.t !== 'soundLevel') edit.touch(now) // 마이크 값은 저절로 오므로 편집 모드 10분 닫힘을 미루지 않게
   if (c.t === 'output') { if (connTest) finishConnTest(now); enttec.setEnabled(c.on); return keepAwake() }
   if (c.t === 'dmxTest') return startConnTest(c.secs)
+  if (c.t === 'dmxType' && !['pro', 'open', 'udmx'].includes(c.type)) return
   if (c.t === 'dmxType') { setDmxType(c.type); return saveSettings({ ...settings, dmxType: (settings.dmxType = c.type) }) }
   if (c.t === 'dmxPort') { serial.setPreferred(c.path); return saveSettings({ ...settings, dmxPort: (settings.dmxPort = c.path) }) }
   if (c.t === 'remote') { setRemote(c.on); return saveSettings({ ...settings, remoteOn: (settings.remoteOn = c.on) }) }
@@ -480,10 +486,11 @@ function runSend(c: Command): void {
   if (c.t === 'updateChoice') { const skip = chooseUpdate(c.choice); if (skip) saveSettings({ ...settings, skipVersion: (settings.skipVersion = skip) }); return }
   if (c.t === 'ieumAuto') return saveSettings({ ...settings, ieumAuto: (settings.ieumAuto = !!c.on) })
   if (c.t === 'autoUpdate') { setAutoInstall(c.on); return saveSettings({ ...settings, autoUpdate: (settings.autoUpdate = c.on) }) }
+  if (c.t === 'quality' && c.set !== 'auto' && !Object.hasOwn(PRESETS, c.set)) return
   if (c.t === 'quality') return saveSettings({ ...settings, quality: (settings.quality = c.set) })
   if (c.t === 'outputOnStart') return saveSettings({ ...settings, outputOnStart: (settings.outputOnStart = c.on) })
   if (runCommand(engine, c, Date.now()) === 'showChanged') showChanged()
-  if (c.t === 'faderMode') saveSettings({ ...settings, faderMode: (settings.faderMode = c.mode) })
+  if (c.t === 'faderMode') saveSettings({ ...settings, faderMode: (settings.faderMode = engine.faderMode) })
 }
 ipcMain.handle('api', (_e, name: string, ...args: unknown[]) => api[name]?.(...args))
 ipcMain.on('cmd', (_e, c: Command) => api.send(c))
@@ -507,7 +514,7 @@ app.whenReady().then(() => {
     height: 860,
     title: '빛길',
     backgroundColor: '#111318',
-    webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false }
+    webPreferences: { preload: join(__dirname, '../preload/index.js') }
   })
   win.removeMenu()
   keepAwake() // '시작할 때 바로 출력'이 켜져 있을 때
@@ -521,7 +528,14 @@ app.whenReady().then(() => {
     }).then((r) => { if (r.response === 0) win?.destroy() })
   })
   win.on('closed', () => (win = null))
-  if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  // 화면 부분만 죽으면(그래픽 오류·메모리 부족) 다시 불러온다. 켜자마자 또 죽으면 끝없이 되풀이하지 않게 10초에 한 번만
+  let reloadedAt = 0
+  win.webContents.on('render-process-gone', (_e, d) => {
+    logError('화면 멈춤', d.reason)
+    const wait = Math.max(0, reloadedAt + 10_000 - Date.now())
+    setTimeout(() => { reloadedAt = Date.now(); win?.webContents.reload() }, wait)
+  })
+  if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else win.loadFile(join(__dirname, '../renderer/index.html'))
 })
 

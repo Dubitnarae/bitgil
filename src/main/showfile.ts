@@ -1,6 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Show } from '../core/engine/types'
+import { cleanShow, tryShow } from '../core/engine/showcheck'
 
 /** 사용자 쇼 파일과 백업 폴더(문서\빛길 안) */
 export const SHOW_FILE = 'show.bitgil.json'
@@ -17,7 +18,7 @@ export function loadShowFile(dir: string, starterPath: string): Show {
   const bdir = join(dir, BACKUP_DIR)
   const backups = existsSync(bdir) ? readdirSync(bdir).filter((n) => n.endsWith('.bitgil.json')).sort().reverse().map((n) => join(bdir, n)) : []
   for (const f of [file, ...backups]) {
-    try { return JSON.parse(readFileSync(f, 'utf-8')) } catch (err) { console.error('쇼 파일을 읽지 못함:', f, err) }
+    try { return openShow(readFileSync(f, 'utf-8')) } catch (err) { console.error('쇼 파일을 읽지 못함:', f, err) }
   }
   return JSON.parse(readFileSync(starterPath, 'utf-8'))
 }
@@ -63,17 +64,18 @@ export function listBackups(dir: string) {
 /** 백업으로 되돌리기: 지금 쇼는 새 백업으로 남는다(되돌리기도 되돌릴 수 있게). 이름은 목록 형식만 받는다(다른 폴더 파일 못 열게) */
 export function restoreBackup(dir: string, name: string, now = new Date()) {
   if (!BACKUP_NAME.test(name)) throw new Error('백업 파일 이름이 아닙니다')
-  const show = parseShow(readFileSync(join(dir, BACKUP_DIR, name), 'utf-8'))
+  const show = openShow(readFileSync(join(dir, BACKUP_DIR, name), 'utf-8'))
   saveShowFile(dir, show, now)
   return show
 }
 
 /** 가져올 쇼 파일 검사: 빛길 쇼 형식이 아니면 이유를 던진다(USB로 옮긴 파일이 깨졌거나 다른 파일일 때) */
 export function parseShow(text: string): Show {
-  const s = JSON.parse(text)
-  for (const k of ['fixture_types', 'fixtures', 'scenes', 'cuelist'] as const) {
-    if (!Array.isArray(s?.[k])) throw new Error(`빛길 쇼 파일이 아닙니다 (${k} 없음)`)
-  }
-  if (!s.venue || typeof s.venue !== 'object') throw new Error('빛길 쇼 파일이 아닙니다 (venue 없음)')
-  return s
+  return cleanShow(JSON.parse(text, (k, v) => {
+    if (k in {}) throw new Error(`빛길 쇼 파일이 아닙니다 (쓸 수 없는 이름 ${k})`)
+    return v
+  }))
 }
+
+/** 이 쇼로 켜도 되는지까지 본다(가져오기·되돌리기·시작할 때) */
+export const openShow = (text: string): Show => tryShow(parseShow(text))

@@ -98,13 +98,13 @@ export function runCommand(e: Engine, c: Command, now: number): 'showChanged' | 
     case 'apply': return e.apply(now, c.fade)
     case 'cancel': return e.cancel()
     case 'blackout': e.blackout = c.on; return
-    case 'master': e.master = Math.max(0, Math.min(1, c.value)); return
+    case 'master': if (Number.isFinite(c.value)) e.master = Math.max(0, Math.min(1, c.value)); return
     case 'sound': return e.setSound(c.on)
     case 'soundLevel': return e.setSoundLevel(now, c.factor)
     case 'effectRate': return e.setEffectRate(now, c.value)
     case 'fader': return e.setFader(now, c.id, c.value)
     case 'fadersDown': for (const s of e.show.scenes) e.setFader(now, s.id, 0); return
-    case 'faderMode': e.faderMode = c.mode; return
+    case 'faderMode': e.faderMode = c.mode === 'preview' ? 'preview' : 'live'; return
     case 'default': {
       // 기본 조명 = 쇼 파일 default_scene(설정에서 고름), 안 정했으면 첫 씬
       const id = e.show.default_scene ?? e.show.scenes[0]?.id

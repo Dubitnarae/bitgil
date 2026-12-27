@@ -37,10 +37,14 @@ export class EditMode {
   touch(now: number) { if (this.isOpen(now)) this.open(now) }
 }
 
+/** 화면의 조명 조정 막대에 있는 채널. 기구 초기화(reset)·매크로 같은 채널은 운영 모드에서 못 건드린다 */
+const SET_ATTRS = /^(dimmer|red|green|blue|white|pan|tilt|zoom|shutter)(_fine)?$/
+
 /** 운영 모드에서도 되는 명령인지. 정식 씬 저장·덮어쓰기·이름·삭제, 순서 목록 고치기, 조명 찾기·패치 수정, 설정은 편집 모드에서만. */
 export function allowedInOperation(c: Command, show: Show): boolean {
   const isTemp = (id: string) => !!show.scenes.find((s) => s.id === id)?.temp
   switch (c.t) {
+    case 'set': return SET_ATTRS.test(c.attr)
     case 'saveScene': return c.id ? isTemp(c.id) : !!c.temp
     case 'renameScene':
     case 'deleteScene': return isTemp(c.id)

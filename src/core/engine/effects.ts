@@ -112,10 +112,11 @@ export const EFFECT_TYPES: Effect['type'][] = ['wave', 'flash', 'color', 'circle
 export function cleanEffects(show: Show, list: Effect[]): Effect[] {
   const ids = new Set(show.fixtures.map((f) => f.id))
   return (Array.isArray(list) ? list : [])
+    .slice(0, 100) // 너무 많으면 25ms 안에 계산을 못 한다
     .filter((e) => EFFECT_TYPES.includes(e?.type))
     .map((e) => ({
       type: e.type,
-      fixtures: [...new Set((e.fixtures ?? []).filter((id) => ids.has(id)))],
+      fixtures: [...new Set((Array.isArray(e.fixtures) ? e.fixtures : []).filter((id) => ids.has(id)))],
       size: clamp(e.size, 0, 100), speed: clamp(e.speed, 0, 600), repeat: Math.max(1, Math.round(clamp(e.repeat, 1, 36))), spread: clamp(e.spread, 0, 100)
     }))
     .filter((e) => e.fixtures.length > 0)

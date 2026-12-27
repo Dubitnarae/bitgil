@@ -191,6 +191,7 @@ export class Engine {
   /** 씬 페이더 움직이기. 바로 반영 모드면 LIVE와 미리보기를 같이, 아니면 미리보기만. */
   setFader(now: number, sceneId: string, level: number) {
     this.scene(sceneId)
+    if (!Number.isFinite(level)) return
     const v = Math.max(0, Math.min(1, level))
     const target = this.faderMode === 'live' ? this.faders : this.previewFaders
     if (!(target[sceneId] > 0) && v > 0) this.raised[sceneId] = ++this.tick
@@ -201,9 +202,12 @@ export class Engine {
     this.previewFaders = { ...this.previewFaders, [sceneId]: v }
   }
 
+  /** 쇼에 있는 조명의 있는 채널만 받는다(원격에서 온 이상한 이름·값이 쌓이지 않게) */
   setPreview(ids: string[], attr: string, value: number) {
+    if (!Number.isFinite(value)) return
     const v = Math.max(0, Math.min(255, Math.round(value)))
-    for (const id of ids) this.preview[id] = { ...this.preview[id], [attr]: v }
+    for (const f of this.show.fixtures)
+      if (ids.includes(f.id) && this.types.get(f.type)?.channels.some((c) => c.attr === attr)) this.preview[f.id] = { ...this.preview[f.id], [attr]: v }
   }
 
   /** 씬 버튼: 미리보기에서 그 씬 페이더만 100%, 나머지는 0. [적용]해야 나간다. */
@@ -218,13 +222,15 @@ export class Engine {
     if (!ids?.length) { this.preview = {}; return }
     this.preview = clone(this.preview)
     for (const id of ids) {
+      if (!Object.hasOwn(this.preview, id)) continue
       if (!attrs) { delete this.preview[id]; continue }
-      for (const a of attrs) delete this.preview[id]?.[a]
-      if (this.preview[id] && !Object.keys(this.preview[id]).length) delete this.preview[id]
+      for (const a of attrs) delete this.preview[id][a]
+      if (!Object.keys(this.preview[id]).length) delete this.preview[id]
     }
   }
 
-  apply(now: number, fadeSeconds: number) {
+  apply(now: number, seconds: number) {
+    const fadeSeconds = Math.max(0, Math.min(60, Number(seconds) || 0))
     const from = this.currentFaders(now)
     const changed = JSON.stringify(from) !== JSON.stringify(this.previewFaders)
     this.faders = { ...this.previewFaders }
@@ -311,13 +317,13 @@ export class Engine {
     const prefix = opts.temp ? 'T-' : 'U-'
     const n = Math.max(0, ...this.show.scenes.filter((x) => x.id.startsWith(prefix)).map((x) => Number(x.id.slice(2)) || 0)) + 1
     const id = prefix + String(n).padStart(2, '0')
-    this.show.scenes.push({ id, name: name.trim() || id, fade_seconds: 2, values, ...(opts.temp ? { temp: true } : {}), ...(thumb ? { thumb } : {}) })
+    this.show.scenes.push({ id, name: cleanName(name) || id, fade_seconds: 2, values, ...(opts.temp ? { temp: true } : {}), ...(thumb ? { thumb } : {}) })
     return id
   }
 
   /** 순서 목록 i번째 줄을 미리보기에 올린다(씬 버튼과 같음). [적용]해야 나간다. */
   loadCue(i: number) {
-    const step = this.show.cuelist[i]
+    const step = Number.isInteger(i) ? this.show.cuelist[i] : undefined
     if (!step) throw new Error(`순서 목록에 ${i + 1}번째 줄이 없음`)
     this.selectScene(step.scene)
     this.cue = i
@@ -327,15 +333,18 @@ export class Engine {
   goNextCue(now: number) { this.goCue(now, this.cue + 1) }
   goPrevCue(now: number) { this.goCue(now, this.cue - 1) }
   private goCue(now: number, i: number) {
-    if (!this.show.cuelist[i]) return
+    const step = this.show.cuelist[i]
+    if (!step) return
+    // 없는 씬이면 자동 진행만 멈춘다(출력 루프가 부르므로 오류를 던지면 조명이 멈춤)
+    if (!this.show.scenes.some((s) => s.id === step.scene)) { this.autoAt = null; return }
     // 노트북에서 손으로 조정하고 [적용] 안 한 값은 내보내지 않고, 미리보기에 그대로 남겨 둔다
     const pending = this.preview
     this.preview = clone(this.live)
     this.loadCue(i)
-    this.apply(now, this.show.cuelist[i].fade)
+    this.apply(now, step.fade)
     this.preview = pending
     // 자동 진행 중: 이 줄에 초가 있으면 그 뒤 다음 줄로, 없거나 마지막 줄이면 멈춤
-    const auto = this.show.cuelist[i].auto
+    const auto = step.auto
     if (this.autoAt !== null) this.autoAt = auto && this.show.cuelist[i + 1] ? now + auto * 1000 : null
   }
 
@@ -356,12 +365,7 @@ export class Engine {
 
   /** 순서 목록 통째로 바꾸기(추가·삭제·순서·페이드). 없는 씬은 뺀다. */
   setCuelist(list: CueStep[]) {
-    this.show.cuelist = list
-      .filter((c) => this.show.scenes.some((s) => s.id === c.scene))
-      .map((c) => {
-        const auto = Math.max(0, Math.min(3600, Number(c.auto) || 0))
-        return { scene: c.scene, fade: Math.max(0, Math.min(60, Number(c.fade) || 0)), ...(auto ? { auto } : {}) }
-      })
+    this.show.cuelist = cleanCuelist(this.show, list)
     this.cue = Math.min(this.cue, this.show.cuelist.length - 1)
   }
 
@@ -405,7 +409,7 @@ export class Engine {
   }
 
   renameScene(id: string, name: string) {
-    if (name.trim()) this.scene(id).name = name.trim()
+    if (cleanName(name)) this.scene(id).name = cleanName(name)
   }
 
   deleteScene(id: string) {
@@ -435,7 +439,15 @@ export class Engine {
   }
 }
 
-/** 순서 목록 이름: 화면·원격에서 오므로 글자만, 40자까지 */
+/** 순서 목록 다듬기(화면·파일에서 옴): 없는 씬은 빼고 숫자는 범위 안으로 */
+export const cleanCuelist = (show: Show, list: unknown): CueStep[] => (Array.isArray(list) ? list : [])
+  .filter((c) => show.scenes.some((s) => s.id === c?.scene))
+  .map((c) => {
+    const auto = Math.max(0, Math.min(3600, Number(c.auto) || 0))
+    return { scene: c.scene, fade: Math.max(0, Math.min(60, Number(c.fade) || 0)), ...(auto ? { auto } : {}) }
+  })
+
+/** 씬·순서 목록 이름: 화면·원격에서 오므로 글자만, 40자까지 */
 const cleanName = (n: unknown) => (typeof n === 'string' ? n.trim().slice(0, 40) : '')
 
 /** 씬 그림 검사: 화면·원격 전체 화면에서 오므로 JPEG data URL 이고 작은 것만 받는다 */

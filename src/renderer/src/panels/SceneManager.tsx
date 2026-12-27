@@ -14,7 +14,7 @@ export function SceneManager({ show, edit, selected, thumb }: { show: Show; edit
     <div className="scene-manager">
       {show.scenes.filter((s) => edit || s.temp).map((s) => (
         <div key={s.id} className="row">
-          <input className="name" defaultValue={s.name} key={s.name} title="이름을 고치고 Enter"
+          <input className="name" maxLength={40} defaultValue={s.name} key={s.name} title="이름을 고치고 Enter"
             onBlur={(e) => rename(s.id, s.name, e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
           {s.temp && <span className="badge">임시</span>}

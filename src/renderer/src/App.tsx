@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Show } from '../../core/engine/types'
 import { send, type State } from './api'
 import { Stage3D, snapshot3D } from './3d/Stage3D'
@@ -18,6 +18,7 @@ import { Guide } from './panels/Guide'
 import { ChannelTest, FindPanel } from './panels/FindPanel'
 import { VenuePanel, type Mark } from './panels/VenuePanel'
 import { aimAt, withDrafts, type Aim } from './aim'
+import { Safe, useEmergencyKeys } from './Safe'
 
 /** 폰에서 버튼을 누르면 5초 동안 화면 위쪽 가운데에 알림 */
 function PhoneNote({ note }: { note: State['phone'] }) {
@@ -60,21 +61,7 @@ export default function App() {
   const said = st?.support?.chat.at(-1)
   useEffect(() => { if (said?.who === '원격 지원') setSupport(true) }, [said?.id])
 
-  // 비상 단축키: B = 블랙아웃 켜기/끄기, H = 기본 조명. 글자 입력 칸에서는 안 먹음. 한글 자판이어도 되게 e.code 로 본다.
-  const stRef = useRef(st)
-  stRef.current = st
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement
-      const typing = el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' ||
-        (el.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes((el as HTMLInputElement).type))
-      if (typing || e.repeat || e.ctrlKey || e.altKey || e.metaKey || !stRef.current) return
-      if (e.code === 'KeyB') send({ t: 'blackout', on: !stRef.current.blackout })
-      else if (e.code === 'KeyH') send({ t: 'default' })
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  useEmergencyKeys(st?.blackout)
 
   if (!show || !st) return <div className="loading">불러오는 중…</div>
 
@@ -96,13 +83,14 @@ export default function App() {
       <SupportBar st={st} onOpen={() => setSupport(true)} />
       <main>
         <div className={'view ' + shown + (pointing ? ' pointing' : '')}>
-          <Stage3D show={draft ? { ...drafted, venue: draft.venue } : drafted} mark={draft?.mark} values={values} master={master} selected={finding ? [st.find!] : selected}
+          {/* key: 화면 품질을 바꾸면 3D 를 다시 열어 본다 */}
+          <Safe what="3D 화면을" key={st.quality.used}><Stage3D show={draft ? { ...drafted, venue: draft.venue } : drafted} mark={draft?.mark} values={values} master={master} selected={finding ? [st.find!] : selected}
             onVenuePick={draft ? (key) => setVenuePick({ key, at: Date.now() }) : undefined}
             onSelect={onSelect} onClear={() => !multi && setSelected([])} /* 여러 개 고르는 중엔 빗나간 터치로 다 지워지지 않게 */ quality={st.quality.used}
-            onPoint={pointing ? (p) => setAim(aimAt(show, st, selected, p, aim!)) : undefined} />
+            onPoint={pointing ? (p) => setAim(aimAt(show, st, selected, p, aim!)) : undefined} /></Safe>
           <span className="viewtag">{st.chTest ? `실제 출력 · 채널 ${st.chTest.ch} 시험 중 (3D는 채널 시험을 안 보여 줌)` : finding ? '실제 출력 · 조명 찾기 중' : shown === 'live' ? '실제 출력' : '미리보기'}</span>
         </div>
-        <aside>
+        <aside><Safe what="오른쪽 패널을">
           {/* 설정은 편집 모드에서만(10분 지나 닫히면 같이 사라진다) */}
           {settings && st.editMode && <SettingsPanel show={show} st={st} onClose={() => setSettings(false)} onPin={setPin} />}
           {/* 조명 찾기 중일 때만 맨 위. 평소에는 예배 때 쓰는 씬·순서·조명 선택이 먼저 보이게 편집 도구는 아래로 */}
@@ -113,13 +101,13 @@ export default function App() {
           {st.editMode && !finding && <FindPanel show={show} st={st} selected={selected} />}
           {st.editMode && !finding && <ChannelTest st={st} />}
           {st.editMode && <VenuePanel show={show} onDraft={setVenueDraft} pick={venuePick} />}
-        </aside>
+        </Safe></aside>
       </main>
-      <footer>
+      <footer><Safe what="씬 페이더를">
         <FaderPanel show={show} st={st} />
         <button onClick={() => setMonitor(!monitor)}>{monitor ? '채널 모니터 닫기' : '채널 모니터 열기'}</button>
         {monitor && <ChannelMonitor show={show} frame={st.frame} selected={selected} />}
-      </footer>
+      </Safe></footer>
       {guide && <Guide st={st} show={show} onClose={() => { localStorage.setItem('bitgil-guide-seen', '1'); setGuide(false) }} />}
       {ready && <ReadyCheck st={st} show={show} onClose={() => setReady(false)} />}
       {support && <SupportPanel st={st} onClose={() => setSupport(false)} />}
