@@ -100,15 +100,15 @@ const num = (k: string, d: number) => { const v = Number(localStorage.getItem(k)
  * 소리 반응(찬양용): 켜져 있는 동안 이 화면이 마이크를 열어 배율을 보낸다. 끄면 바로 전체 밝기 그대로.
  * 켜짐은 주황으로 깜빡여 눈에 띄게(설교 중 켜 둔 채 두지 않게). [기본 조명]을 눌러도 꺼진다.
  */
-// shortcut: 노트북 창과 원격 전체 화면이 둘 다 켜면 두 마이크 값이 섞임, 문제되면 마이크 쪽 하나만 받게
 function SoundControl({ sound }: { sound: number | null }) {
   const on = sound !== null
   const [floor, setFloor] = useState(() => num('bitgil-sound-floor', 40))
+  const [err, setErr] = useState('')
   const [sens, setSens] = useState(() => num('bitgil-sound-sens', 50))
   const cfg = useRef({ floor, sens })
   cfg.current = { floor, sens }
   useEffect(() => {
-    if (!on || window.bitgil.supportView) return // 지원하는 개발자 쪽 마이크는 열지 않는다
+    if (!on || window.bitgil.supportView || window.bitgil.remote) return // 마이크는 늘 빛길 노트북 것 하나만
     let stop: (() => void) | null = null
     let dead = false
     let f = 1
@@ -116,12 +116,16 @@ function SoundControl({ sound }: { sound: number | null }) {
       f = smooth(f, soundFactor(rms, cfg.current.sens, cfg.current.floor / 100))
       send({ t: 'soundLevel', factor: f })
     }).then((s) => (dead ? s() : (stop = s)), (err) => {
+      if (dead) return // 그사이 이미 껐으면(다시 켠 것을 끄지 않게)
       send({ t: 'sound', on: false })
-      alert('마이크를 열 수 없어 소리 반응을 껐습니다.\n' + (err instanceof Error ? err.message : String(err)))
+      setErr(`마이크를 열 수 없어 소리 반응을 껐습니다(${err instanceof Error ? err.message : String(err)})`)
     })
     return () => { dead = true; stop?.() }
   }, [on])
-  if (!on) return <button onClick={() => send({ t: 'sound', on: true })} title="찬양 때: 노트북 마이크 소리 크기에 따라 전체 밝기가 움직입니다(전체 밝기 막대가 가장 밝은 값)">소리 반응</button>
+  if (!on) return <>
+    <button onClick={() => { setErr(''); send({ t: 'sound', on: true }) }} title="찬양 때: 노트북 마이크 소리 크기에 따라 전체 밝기가 움직입니다(전체 밝기 막대가 가장 밝은 값)">소리 반응</button>
+    {err && <span className="warn" role="alert">{err}</span>}
+  </>
   const keep = (k: string, set: (v: number) => void) => (e: { target: { value: string } }) => { const v = Number(e.target.value); set(v); localStorage.setItem(k, String(v)) }
   return (
     <span className="sound on">

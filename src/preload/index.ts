@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('bitgil', {
   supportSay: call('supportSay'),
   supportAnswer: call('supportAnswer'),
   supportSave: call('supportSave'),
+  closeAnswer: call('closeAnswer'),
   onShow: (cb: (s: unknown) => void) => {
     const h = (_e: unknown, s: unknown) => cb(s)
     ipcRenderer.on('show', h)

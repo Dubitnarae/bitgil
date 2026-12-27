@@ -6,7 +6,8 @@ button { background: #2a2e37; color: inherit; border: 1px solid #3c414c; border-
 @media (hover: hover) { button:hover { background: #343945; } } /* 터치로 누른 뒤 색이 남지 않게 */
 .loading { padding: 40px; }
 .app { display: flex; flex-direction: column; height: 100%; }
-.topbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #181b21; border-bottom: 1px solid #2a2e37; }
+/* 창(.modal)이 떠 있어도 블랙아웃·기본 조명이 한 번에 눌리게 그 위로 */
+.topbar { position: relative; z-index: 20000001; display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #181b21; border-bottom: 1px solid #2a2e37; }
 .logo { font-size: 18px; margin-right: 8px; white-space: nowrap; }
 .logo .dev { font-size: 11px; font-weight: normal; color: #7d8596; margin-left: 4px; }
 .blackout { background: #8b1e1e; border-color: #b33; font-weight: bold; padding: 8px 18px; }
@@ -144,6 +145,8 @@ input[type=radio]:checked { border-color: #4d8dff; background: radial-gradient(#
 .venue .apply { flex-wrap: wrap; margin-top: 6px; }
 .venue .apply b { min-width: 34px; }
 .topbar .update { display: block; color: #7cc4ff; font-size: 11px; font-weight: normal; white-space: nowrap; }
+.ask { position: fixed; left: 50%; top: 30%; transform: translateX(-50%); width: 400px; z-index: 20000002; background: #1d2129; border: 1px solid #ffd23f; border-radius: 8px; box-shadow: 0 8px 30px rgba(0,0,0,.6); }
+.ask p { white-space: pre-line; line-height: 1.5; margin: 6px 0; }
 .notice { position: fixed; right: 16px; bottom: 16px; width: 440px; z-index: 20000000; }
 .notice .panel { background: #1d2129; border: 1px solid #3a7bd5; border-radius: 8px; box-shadow: 0 8px 30px rgba(0,0,0,.6); }
 .notice pre { white-space: pre-wrap; font: inherit; background: #181b22; border: 1px solid #2c313c; border-radius: 6px; padding: 8px 10px; max-height: 260px; overflow: auto; margin: 6px 0; }

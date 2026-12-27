@@ -1,8 +1,9 @@
+import { ask } from '../Ask'
 import { useEffect, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import type { State } from '../api'
 
-const stop = () => confirm('원격 지원을 끝낼까요?\n보낸 링크는 더 쓸 수 없습니다.') && window.bitgil.stopSupport()
+const stop = () => ask('원격 지원을 끝낼까요?\n보낸 링크는 더 쓸 수 없습니다.', () => window.bitgil.stopSupport())
 const time = (at: number) => new Date(at).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })
 
 /** 지원 중에는 화면 위쪽에 늘 보인다. 운영 모드에서도 끝낼 수 있다 */
@@ -11,7 +12,7 @@ export function SupportBar({ st, onOpen }: { st: State; onOpen: () => void }) {
   return (
     <div className="support-bar" role="status">
       <b>● 원격 지원 중</b> 개발자가 인터넷으로 이 화면을 볼 수 있습니다
-      <button onClick={onOpen}>열기</button><button onClick={stop}>끝내기</button>
+      {!window.bitgil.remote && <><button onClick={onOpen}>열기</button><button onClick={stop}>끝내기</button></>}
     </div>
   )
 }

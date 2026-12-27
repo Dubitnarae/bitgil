@@ -5,7 +5,7 @@
 export const PAGE = `<!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<title>빛길 원격</title>
+<title>빛길 원격</title><link rel="icon" href="data:,">
 <style>
 body{margin:0;font-family:sans-serif;background:#111318;color:#eee;padding:16px;-webkit-user-select:none;user-select:none;overscroll-behavior-y:contain}
 h1{font-size:18px;margin:0 0 12px}
@@ -19,8 +19,8 @@ button{touch-action:manipulation}button:active:not(:disabled){filter:brightness(
 button:disabled{opacity:.35}
 #pv{background:#2f3542;font-size:18px;padding:16px}#def{background:#3a7d44}#au{background:#b26a00;font-size:18px;padding:16px}#bo{background:#8a1c1c}#bo.on{background:#ff3b3b}
 input,select{font-size:22px;width:100%;box-sizing:border-box;padding:10px;margin:8px 0;text-align:center;background:#262a33;color:#eee;border:1px solid #3a404c;border-radius:8px}
-#login,#main,#setup{display:none}
-#sent{text-align:center;color:#6ee07a;font-weight:bold;min-height:1.4em}
+#login,#main,#dark,#main2,#setup{display:none}
+#sent{text-align:center;color:#6ee07a;font-weight:bold;min-height:1.4em;margin-bottom:8px}#sent.warn{color:#ff6b6b}
 #toSetup{background:#3a404c;font-size:16px;padding:14px}
 .s button{font-size:17px;padding:14px;margin-bottom:8px;background:#2f3542}
 .s button.go{background:#2d6cdf}.s button.ok{background:#3a7d44}.s button.stop{background:#8a1c1c}
@@ -38,6 +38,7 @@ input[type=range]::-moz-range-thumb{width:30px;height:30px;border-radius:50%;bac
 #cues{margin:6px 0 0;padding-left:28px}#cues li{padding:4px 0;color:#9aa3b5}#cues li.now{color:#ffd54a;font-weight:bold}
 </style></head><body>
 <h1>빛길 원격</h1>
+<div id="net" class="alarm"></div>
 <div id="lost" class="alarm"></div>
 <div id="login">
   <div class="box">노트북 빛길 → 편집 모드 → 설정에 있는 <b>원격 접속 코드</b>를 넣으세요.
@@ -56,8 +57,12 @@ input[type=range]::-moz-range-thumb{width:30px;height:30px;border-radius:50%;bac
   <button id="nx">다음 씬 ▶</button>
   <button id="pv">◀ 이전 씬</button>
   <button id="def">기본 조명</button>
+</div>
+<div id="dark">
   <button id="bo">블랙아웃</button>
   <div id="sent"></div>
+</div>
+<div id="main2">
   <div class="box">전체 밝기 <b id="mVal"></b>
     <div class="row"><button id="mDn" class="pm">−</button><input id="mRange" type="range" min="0" max="100" step="5"><button id="mUp" class="pm">＋</button></div></div>
   <div class="box">순서 목록 <b id="lname"></b> <span class="hint">(보기만, 진행은 위 버튼)</span><ol id="cues"></ol></div>
@@ -113,14 +118,29 @@ var q=new URLSearchParams(location.search).get('code');
 if(q){localStorage.setItem('bitgil-code',q);history.replaceState(null,'','/')} // QR로 들어오면 코드를 기억하고 주소창에서 지움
 var code=localStorage.getItem('bitgil-code')||'';
 var vis=function(id,on){$(id).style.display=on?'block':'none'};
-function show(login,msg){vis('login',login);if(login)vis('lost',false);vis('main',!login&&view==='main');vis('setup',!login&&view==='setup');$('msg').textContent=msg||''}
+var asking=false; // 코드를 묻는 중(저절로 다시 붙지 않는다)
+function show(login,msg){asking=login;vis('login',login);if(login){vis('lost',false);net('');if(!$('code').value)$('code').value=code}
+  vis('main',!login&&view==='main');vis('main2',!login&&view==='main');vis('dark',!login);vis('setup',!login&&view==='setup');$('msg').textContent=msg||''}
+function net(t){$('net').textContent=t;vis('net',!!t)}
 function connect(){
+  clearTimeout(again);asking=false;seen=Date.now();
   if(es)es.close();
-  es=new EventSource('/events?code='+encodeURIComponent(code));
-  es.onmessage=function(e){st=JSON.parse(e.data);show(false);draw()};
-  es.onerror=function(){ if(es.readyState===2){ show(true,'코드가 틀렸거나 연결이 막혔습니다(5번 틀리면 1분 잠김).') }
-    else { $('state').innerHTML=$('sWarn').innerHTML='<span class="warn">노트북과 연결이 끊겼습니다. 다시 연결 중…</span>' } };
+  var me=es=new EventSource('/events?code='+encodeURIComponent(code));
+  es.onmessage=function(e){seen=Date.now();net('');st=JSON.parse(e.data);show(false);draw()};
+  es.onerror=function(){net(OFF);if(me.readyState===2)why()};
 }
+var OFF='노트북과 연결이 끊겼습니다. 아래는 끊기기 전 상태입니다. 다시 연결하는 중…',seen=0,again=0;
+// 연결이 거절된 이유를 물어본다: 틀린 코드면 멈추고, 잠겼거나 답이 없으면 기다렸다 다시 붙는다
+function why(){
+  clearTimeout(again);
+  fetch('/ping?code='+encodeURIComponent(code)).then(function(r){
+    if(r.status===401)return show(true,'접속 코드가 맞지 않습니다. 노트북에 보이는 코드를 넣으세요.');
+    if(r.status===429)net('코드가 여러 번 틀려 1분 동안 잠겼습니다. 저절로 다시 연결합니다.');
+    again=setTimeout(connect,r.status===429?15000:3000);
+  },function(){again=setTimeout(connect,3000)});
+}
+// 노트북이 잠들면 끊겼다는 신호가 안 온다. 5초마다 오던 소식이 없으면 끊긴 것으로 보고 다시 붙는다
+setInterval(function(){if(es&&!asking&&Date.now()-seen>12000){net(OFF);connect()}},2000);
 function draw(){
   $('scene').textContent=st.scene;
   var tu=st.thumb?'/thumb?code='+encodeURIComponent(code)+'&'+st.thumb:'';
@@ -152,15 +172,28 @@ function esc(t){return String(t).replace(/[&<>"]/g,function(c){return {'&':'&amp
 var sentT=0,mT=0;
 function done(){
   if(navigator.vibrate)navigator.vibrate(40); // 눌렸다는 짧은 진동(아이폰은 안 됨)
-  $('sent').textContent='보냄 ✓';clearTimeout(sentT);sentT=setTimeout(function(){$('sent').textContent=''},1500);
+  say('보냄 ✓');sentT=setTimeout(function(){$('sent').textContent=''},1500);
 }
-function cmd(q){fetch('/cmd?code='+encodeURIComponent(code)+'&'+q,{method:'POST'}).then(function(r){
-  if(!r.ok)return alert('명령이 거절되었습니다('+r.status+')');
-  done();
-},function(){alert('노트북에 보내지 못했습니다')})}
-$('go').onclick=function(){code=$('code').value.trim();localStorage.setItem('bitgil-code',code);connect()};
-$('nx').onclick=function(){ if(st&&st.next&&confirm('"'+st.next+'"(으)로 진행할까요?\\n실제 조명이 바로 바뀝니다.'))cmd('c=next') };
-$('pv').onclick=function(){ if(st&&st.prev&&confirm('"'+st.prev+'"(으)로 돌아갈까요?\\n실제 조명이 바로 바뀝니다.'))cmd('c=prev') };
+function say(t,bad){clearTimeout(sentT);$('sent').textContent=t;$('sent').className=bad?'warn':''}
+// 알림 창은 뒤의 버튼을 막으므로 쓰지 않는다. 실패는 다음에 성공할 때까지 빨간 글로 남는다
+function cmd(q){
+  say('보내는 중…');
+  var stop=new AbortController(),t=setTimeout(function(){stop.abort()},3000);
+  fetch('/cmd?code='+encodeURIComponent(code)+'&'+q,{method:'POST',signal:stop.signal}).then(function(r){
+    clearTimeout(t);
+    if(r.ok)return done();
+    say(r.status===409?'그사이 순서가 바뀌어 보내지 않았습니다. 다음 씬 이름을 다시 확인하세요.':r.status===429?'코드가 여러 번 틀려 1분 동안 잠겼습니다. 노트북에서 눌러 주세요.':r.status===401?'접속 코드가 바뀌었습니다. 새 코드로 다시 연결하세요.':'노트북이 거절했습니다('+r.status+')',true);
+    if(r.status===401)why();
+  },function(){clearTimeout(t);say('노트북에서 답이 없습니다. 조명을 보고 안 바뀌었으면 다시 누르세요.',true)});
+}
+// 물어볼 때 보인 씬을 같이 보내, 그사이 순서가 넘어갔으면 노트북이 하지 않게 한다
+function cue(c,ask){
+  var at=st.cue,name=st[c];
+  if(name&&confirm('"'+name+'"'+ask+'\\n실제 조명이 바로 바뀝니다.'))cmd('c='+c+'&at='+at+'&name='+encodeURIComponent(name));
+}
+$('go').onclick=function(){var v=$('code').value.trim();if(!v){$('msg').textContent='접속 코드 6자리를 넣으세요.';return}code=v;localStorage.setItem('bitgil-code',code);connect()};
+$('nx').onclick=function(){if(st)cue('next','(으)로 진행할까요?')};
+$('pv').onclick=function(){if(st)cue('prev','(으)로 돌아갈까요?')};
 // 전체 밝기: 끄는 동안 0.15초마다 한 번만 보낸다(Wi-Fi 요청 폭주 막기)
 $('mRange').oninput=function(){var v=this.value;$('mVal').textContent=v+'%';if(mT)return;mT=setTimeout(function(){mT=0;cmd('c=master&v='+$('mRange').value)},150)};
 // −/＋: 막대를 끌기 어려울 때 10%씩(막대 스침 사고 없이 정확하게)
@@ -188,7 +221,9 @@ $('pinGo').onclick=function(){
 };
 // 노트북이 편집 모드여도 이 폰에서 PIN을 넣어야 설정 모드(서버도 폰마다 따로 검사)
 var mine=false;
-$('lock').onclick=function(){ if(st&&st.edit&&mine)setup({t:'lock'}); view='main';show(false) };
+$('lock').onclick=function(){
+  if(st&&st.edit&&mine){if(!confirm('설정 모드를 닫을까요?\\n노트북의 편집 모드도 같이 닫힙니다.'))return;setup({t:'lock'})}
+  view='main';show(false)};
 var tabs=document.querySelectorAll('.tabs button');
 for(var i=0;i<tabs.length;i++)tabs[i].onclick=function(){
   tab=this.getAttribute('data-t');
@@ -276,15 +311,33 @@ var q=new URLSearchParams(location.search).get('code');
 if(q){localStorage.setItem('bitgil-code',q);history.replaceState(null,'',location.pathname)}
 var code=localStorage.getItem('bitgil-code')||'';
 if(!code){code=(prompt('빛길 원격 접속 코드 6자리 (노트북 설정 화면에 있음)')||'').trim();localStorage.setItem('bitgil-code',code)}
-var enc=encodeURIComponent(code);
-function fail(r){if(r.status===401){localStorage.removeItem('bitgil-code');alert('접속 코드가 틀렸거나 잠겼습니다(5번 틀리면 1분). 새로고침 후 다시 넣어 주세요.')}throw new Error('원격 요청 실패 '+r.status)}
-function call(name){var args=[].slice.call(arguments,1);return fetch('/api/'+name+'?code='+enc,{method:'POST',body:JSON.stringify(args)}).then(function(r){return r.ok?r.json():fail(r)})}
-var subs={state:[],show:[]},es=null;
-function open(){es=new EventSource('/app-events?code='+enc);
-  ['state','show'].forEach(function(k){es.addEventListener(k,function(e){var v=JSON.parse(e.data);subs[k].forEach(function(cb){cb(v)})})});
-  es.onerror=function(){document.title='빛길 (연결 끊김 — 다시 연결 중)'};es.onopen=function(){document.title='빛길 (원격)'}}
+var enc=encodeURIComponent(code),subs={state:[],show:[]},es=null,seen=0,again=0,ver='';
+// 맨 아래 빨간 띠: 위쪽 블랙아웃 버튼을 가리지 않고, 눌러도 뒤가 눌린다. 알림 창은 화면을 멈추므로 쓰지 않는다
+var box=null,lost='',old='',bad='';
+function band(){var t=lost||old||bad;
+  if(!box){box=document.createElement('div');box.setAttribute('role','alert');box.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:20000002;padding:12px;background:#c62828;color:#fff;font-weight:bold;text-align:center;pointer-events:none';document.documentElement.appendChild(box)}
+  box.textContent=t;box.style.display=t?'':'none';document.title=lost?'빛길 (연결 끊김)':'빛길 (원격)'}
+var OFF='노트북과 연결이 끊겨 명령이 나가지 않습니다. 보이는 것은 끊기기 전 상태입니다. 다시 연결하는 중…';
+function wrong(){clearTimeout(again);if(es)es.close();es=null;if(localStorage.getItem('bitgil-code')===code)localStorage.removeItem('bitgil-code');
+  lost='접속 코드가 맞지 않습니다. 새로고침한 뒤 노트북에 보이는 코드를 넣으세요.';band()}
+var LOCKED='접속 코드가 여러 번 틀려 1분 동안 잠겼습니다. 저절로 다시 연결합니다.';
+function call(name){var args=[].slice.call(arguments,1),stop=new AbortController(),t=name==='send'?setTimeout(function(){stop.abort()},3000):0;
+  return fetch('/api/'+name+'?code='+enc,{method:'POST',body:JSON.stringify(args),signal:stop.signal}).then(function(r){clearTimeout(t);
+    if(r.ok)return r.json();
+    if(r.status===401)wrong();
+    return r.text().then(function(m){throw new Error(r.status===429?LOCKED:m||'노트북이 거절했습니다('+r.status+')')})},
+  function(){clearTimeout(t);throw new Error('노트북에서 답이 없습니다. 조명을 보고 안 바뀌었으면 다시 누르세요.')})}
+function tell(k,v){if(k==='state'){if(!ver)ver=v.version;old=v.version===ver?'':'빛길이 새 버전으로 바뀌었습니다. 새로고침하세요.';band()}subs[k].forEach(function(cb){cb(v)})}
+function open(){clearTimeout(again);if(es)es.close();seen=Date.now();
+  var me=es=new EventSource('/app-events?code='+enc);
+  ['state','show','ping'].forEach(function(k){me.addEventListener(k,function(e){seen=Date.now();if(k!=='ping')tell(k,JSON.parse(e.data))})});
+  me.onopen=function(){seen=Date.now();lost='';bad='';band()};
+  me.onerror=function(){if(me!==es)return;lost=OFF;band();if(me.readyState===2)why()}}
+function why(){fetch('/ping?code='+enc).then(function(r){if(r.status===401)return wrong();
+  if(r.status===429){lost=LOCKED;band()}again=setTimeout(open,r.status===429?15000:3000)},function(){again=setTimeout(open,3000)})}
+setInterval(function(){if(es&&Date.now()-seen>12000){lost=OFF;band();open()}},2000);
 function on(k){return function(cb){subs[k].push(cb);if(!es)open();return function(){subs[k]=subs[k].filter(function(x){return x!==cb})}}}
-var b={send:function(c){call('send',c).catch(function(e){console.error(e)})},onState:on('state'),onShow:on('show')};
-['getShow','getState','listPorts','udmxDriverState','udmxInstallDriver','unlock','setPin','pinEnabled','lock','xhdImport','xhdExport','showExport','showImport','backupList','backupRestore','startSupport','stopSupport','supportUrl','supportSay','supportAnswer','supportSave'].forEach(function(n){b[n]=call.bind(null,n)});
+var b={remote:true,send:function(c){call('send',c).then(function(){if(bad){bad='';band()}},function(e){bad=e.message;band()})},onState:on('state'),onShow:on('show')};
+['getShow','getState','listPorts','udmxDriverState','udmxInstallDriver','unlock','setPin','pinEnabled','lock','xhdImport','xhdExport','showExport','showImport','backupList','backupRestore','startSupport','stopSupport','supportUrl','supportSay','supportAnswer','supportSave','closeAnswer'].forEach(function(n){b[n]=call.bind(null,n)});
 window.bitgil=b;
 })()`

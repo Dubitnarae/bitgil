@@ -97,7 +97,7 @@ export function runCommand(e: Engine, c: Command, now: number): 'showChanged' | 
     case 'clearManual': return e.clearManual(c.ids, c.attrs)
     case 'apply': return e.apply(now, c.fade)
     case 'cancel': return e.cancel()
-    case 'blackout': e.blackout = c.on; return
+    case 'blackout': return e.setBlackout(now, !!c.on)
     case 'master': if (Number.isFinite(c.value)) e.master = Math.max(0, Math.min(1, c.value)); return
     case 'sound': return e.setSound(c.on)
     case 'soundLevel': return e.setSoundLevel(now, c.factor)
@@ -106,9 +106,12 @@ export function runCommand(e: Engine, c: Command, now: number): 'showChanged' | 
     case 'fadersDown': for (const s of e.show.scenes) e.setFader(now, s.id, 0); return
     case 'faderMode': e.faderMode = c.mode === 'preview' ? 'preview' : 'live'; return
     case 'default': {
-      // 기본 조명 = 쇼 파일 default_scene(설정에서 고름), 안 정했으면 첫 씬
-      const id = e.show.default_scene ?? e.show.scenes[0]?.id
-      if (id) e.goScene(now, id)
+      // 찾기·채널 시험이 켜져 있으면 씬이 바뀌어도 실제 조명은 안 바뀐다
+      e.setChTest(null)
+      if (e.find) e.setFind(now, null)
+      // 기본 조명 = 쇼 파일 default_scene(설정에서 고름), 안 정했거나 지워졌으면 첫 씬
+      const scene = e.show.scenes.find((s) => s.id === e.show.default_scene) ?? e.show.scenes[0]
+      if (scene) e.goScene(now, scene.id)
       e.blackout = false
       e.setSound(false) // 기본 조명 = 안전한 처음 상태(설교 중 소리 반응이 켜져 있던 사고도 이걸로 끝)
     }

@@ -35,16 +35,17 @@ function Emergency() {
   )
 }
 
-/** 비상 단축키: B = 블랙아웃 켜기/끄기, H = 기본 조명. 글자 입력 칸에서는 안 먹음. 한글 자판이어도 되게 e.code 로 본다. blackout undefined = 아직 상태를 못 받음 */
+/** 비상 단축키: B = 블랙아웃 켜기/끄기, H = 기본 조명. 글자·PIN 칸에서는 안 먹음. 한글 자판이어도 되게 e.code 로 본다. blackout undefined = 아직 상태를 못 받음 */
 export function useEmergencyKeys(blackout: boolean | undefined) {
   const cur = useRef(blackout)
   cur.current = blackout
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement
-      const typing = el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' ||
-        (el.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes((el as HTMLInputElement).type))
+      const typing = el.tagName === 'TEXTAREA' ||
+        (el.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'number', 'color'].includes((el as HTMLInputElement).type))
       if (typing || e.repeat || e.ctrlKey || e.altKey || e.metaKey || cur.current === undefined) return
+      if (e.code === 'KeyB' || e.code === 'KeyH') e.preventDefault() // 고르기 칸에 커서가 있으면 그 글자로 시작하는 줄이 골라지므로
       if (e.code === 'KeyB') send({ t: 'blackout', on: !cur.current })
       else if (e.code === 'KeyH') send({ t: 'default' })
     }

@@ -39,6 +39,7 @@ export function readyChecks(st: State, show: Show): Check[] {
       ...(!r.on ? { level: 'info' as Level, text: '꺼져 있습니다(폰으로 조작하지 않으면 괜찮음).' }
         : r.error ? { level: 'bad' as Level, text: r.error }
         : { level: 'ok' as Level, text: `켜짐 · 접속 코드 ${r.code} · 연결된 기기 ${r.clients}대${r.urls[0] ? ' · ' + r.urls[0] : ''}` })
-    }
+    },
+    { name: '노트북 덮개', level: 'info', text: '예배가 끝날 때까지 열어 두세요. 덮개를 닫으면 노트북이 잠들어 조명 신호가 끊길 수 있습니다.' }
   ]
 }

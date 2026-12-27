@@ -1,3 +1,4 @@
+import { ask } from '../Ask'
 import { useState } from 'react'
 import type { NamedColor, Show } from '../../../core/engine/types'
 import type { State } from '../api'
@@ -52,8 +53,8 @@ export function FixturePanel({ show, st, selected, setSelected, multi, setMulti,
       {(selected.length > 0 || aim) && <>
         <button className={'aimbtn' + (aim ? ' on' : '')} onClick={() => {
           if (!aim) return setAim(aimStart())
-          if (unsaved && !confirm(`저장하지 않은 고정 조명 조준점 ${unsaved}대를 버리고 끌까요?`)) return
-          setAim(null)
+          if (unsaved) ask(`저장하지 않은 고정 조명 조준점 ${unsaved}대를 버리고 끌까요?`, () => setAim(null))
+          else setAim(null)
         }} title="켜고 3D 화면의 바닥·벽·무대를 누르면 고른 조명이 그곳을 비춥니다">
           {aim ? '빛 위치 찍기 끄기' : '빛 위치 찍기'}
         </button>
@@ -84,13 +85,16 @@ export function FixturePanel({ show, st, selected, setSelected, multi, setMulti,
           const name = colorName.trim()
           if (!name) return
           const builtIn = PALETTE.some((c) => c.name === name)
-          if (builtIn && !confirm(`기본 색 '${name}' 값을 지금 색으로 바꿀까요? (실물에 맞춘 값으로 쓰기)`)) return
-          send({ t: 'setColors', list: [...mine.filter((c) => c.name !== name), { name, rgbw: cur }] })
-          setColorName('')
+          const save = () => {
+            send({ t: 'setColors', list: [...mine.filter((c) => c.name !== name), { name, rgbw: cur }] })
+            setColorName('')
+          }
+          if (builtIn) ask(`기본 색 '${name}' 값을 지금 색으로 바꿀까요? (실물에 맞춘 값으로 쓰기)`, save)
+          else save()
         }
         const removeColor = (c: NamedColor) => {
           const base = PALETTE.some((p) => p.name === c.name)
-          if (confirm(base ? `'${c.name}'을 기본 값으로 되돌릴까요?` : `내 색 '${c.name}'을 지울까요?`)) send({ t: 'setColors', list: mine.filter((m) => m.name !== c.name) })
+          ask(base ? `'${c.name}'을 기본 값으로 되돌릴까요?` : `내 색 '${c.name}'을 지울까요?`, () => send({ t: 'setColors', list: mine.filter((m) => m.name !== c.name) }))
         }
         return (
           <div className="palette">

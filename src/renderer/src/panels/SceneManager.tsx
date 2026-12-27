@@ -1,3 +1,4 @@
+import { ask } from '../Ask'
 import type { Show } from '../../../core/engine/types'
 import { useState } from 'react'
 import { send } from '../api'
@@ -19,9 +20,9 @@ export function SceneManager({ show, edit, selected, thumb, on }: { show: Show; 
             onBlur={(e) => rename(s.id, s.name, e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
           {s.temp && <span className="badge">임시</span>}
-          <button onClick={() => confirm(`'${s.name}' 씬을 지금 미리보기 화면 내용으로 덮어쓸까요?${warn(s.id, '바뀝니다')}`) && send({ t: 'saveScene', name: s.name, id: s.id, thumb: thumb() })}>덮어쓰기</button>
+          <button onClick={() => ask(`'${s.name}' 씬을 지금 미리보기 화면 내용으로 덮어쓸까요?${warn(s.id, '바뀝니다')}`, () => send({ t: 'saveScene', name: s.name, id: s.id, thumb: thumb() }))}>덮어쓰기</button>
           {edit && <button className={fx === s.id ? 'on' : ''} onClick={() => setFx(fx === s.id ? null : s.id)} title="이 씬에 효과(밝기 물결·깜빡임·색 돌기·무빙 원) 넣기">〰 효과{s.effects?.length ? ` ${s.effects.length}` : ''}</button>}
-          <button onClick={() => confirm(`'${s.name}' 씬을 지울까요? (백업 폴더에는 남습니다)${warn(s.id, '꺼집니다')}`) && send({ t: 'deleteScene', id: s.id })}>삭제</button>
+          <button onClick={() => ask(`'${s.name}' 씬을 지울까요? (백업 폴더에는 남습니다)${warn(s.id, '꺼집니다')}`, () => send({ t: 'deleteScene', id: s.id }))}>삭제</button>
         </div>
       ))}
     </div>

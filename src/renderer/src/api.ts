@@ -46,6 +46,7 @@ export interface State {
   pinEnabled: boolean // false = PIN 없이 편집 모드가 열림
   phone: { text: string; at: number } // 폰에서 마지막으로 누른 것(at = 시각, 0 = 아직 없음)
   support: import('../../main/support/support').SupportState | null // 원격 지원 중이 아니면 null
+  closing: boolean // 출력 중에 창을 닫으려 해서 묻는 중
   remote: { on: boolean; code: string; urls: string[]; error: string; clients: number }
 }
 
@@ -74,6 +75,8 @@ declare global {
       supportSay(text: string): Promise<string>
       supportAnswer(id: number, yes: boolean): Promise<string>
       supportSave(names: boolean): Promise<string> // 진단 파일로 저장
+      closeAnswer(yes: boolean): Promise<unknown> // 출력 중에 창을 닫을지(빛길 노트북에서만)
+      remote?: boolean // 폰 원격·이음길 창에서 연 화면
       supportView?: boolean // 원격 지원으로 들어온 개발자 브라우저(보기 전용)
       onState(cb: (s: State) => void): () => void
       onShow(cb: (s: import('../../core/engine/types').Show) => void): () => void

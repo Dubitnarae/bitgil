@@ -22,13 +22,30 @@ function check(run: () => void) {
 }
 
 /** 공간·조명 종류 수정(편집 모드 전용): 방·무대·좌석 단·배튼·소품 치수, 조명 종류의 빛 각도·팬·틸트 범위 */
-export function VenuePanel({ show, onDraft, pick }: { show: Show; onDraft: (p: { venue: Venue; mark: Mark | null } | null) => void; pick?: { key: string; at: number } | null }) {
+export function VenuePanel({ show, edit, onDraft, pick }: { show: Show; edit: boolean; onDraft: (p: { venue: Venue; mark: Mark | null } | null) => void; pick?: { key: string; at: number } | null }) {
   const [open, setOpen] = useState(false)
   const [focus, setFocus] = useState<{ label: string; seg: Seg } | null>(null)
   const [d, setD] = useState<Venue>(() => structuredClone(show.venue))
   const [gen, setGen] = useState(0) // 되돌리기 때 숫자 칸을 새로 그리기 위한 번호
   const upd = (f: (v: Venue) => void) => setD((cur) => { const c = structuredClone(cur); f(c); return c })
-  const reset = () => { setD(structuredClone(show.venue)); setGen(gen + 1) }
+  const load = (v: Venue) => { setD(structuredClone(v)); setGen((g) => g + 1) }
+  const reset = () => { load(show.venue); setBase(saved) }
+  // 다른 기기에서 저장한 것을 옛 값으로 덮지 않게: base = 고치기 시작할 때 저장돼 있던 공간
+  const saved = JSON.stringify(show.venue), mine = JSON.stringify(d)
+  const [base, setBase] = useState(saved)
+  const stale = saved !== base && mine !== saved
+  useEffect(() => {
+    if (saved === base) return
+    if (mine === base) load(show.venue) // 여기서는 고친 것이 없음 → 새 값으로
+    else if (mine !== saved) return
+    setBase(saved)
+  }, [saved, mine])
+  const save = () => {
+    const c = { ...show }
+    editVenue(c, d) // 저장되는 모양(이름 앞뒤 빈칸 등)으로 맞춰 둬야 내가 저장한 것을 알아본다
+    load(c.venue)
+    send({ t: 'editVenue', venue: c.venue })
+  }
   // seg = 이 숫자가 3D에서 재는 구간(칸을 누르면 노란 선으로 보인다)
   const n = (label: string, value: number, set: (v: Venue, x: number) => void, seg: Seg, name = label) => (
     <label key={label} className={focus?.label === name ? 'on' : ''} onFocus={() => setFocus({ label: name, seg })}>
@@ -61,7 +78,7 @@ export function VenuePanel({ show, onDraft, pick }: { show: Show; onDraft: (p: {
     )
   }
 
-  const changed = JSON.stringify(d) !== JSON.stringify(show.venue)
+  const changed = mine !== saved
 
   return (
     <section className="panel venue">
@@ -126,20 +143,22 @@ export function VenuePanel({ show, onDraft, pick }: { show: Show; onDraft: (p: {
           <button onClick={() => upd((v) => { v.props.push({ id: 'prop-' + Date.now(), label: '새 소품', x: v.room.length_x / 2, z: 1, w: 1, d: 1, h: 1 }) })}>소품 추가</button>
         </div>
         {error && <p className="warn">{error}</p>}
+        {stale && <p className="warn">다른 기기에서 공간을 바꿨습니다. [되돌리기]로 새 값을 받은 뒤 다시 고쳐 주세요.</p>}
+        {!edit && <p className="warn">편집 모드가 닫혔습니다. 고친 값은 그대로 있으니, 편집 모드를 다시 열면 저장할 수 있습니다.</p>}
         <div className="apply">
-          <button className="go" disabled={!!error || !changed} onClick={() => send({ t: 'editVenue', venue: d })}>공간 저장</button>
+          <button className="go" disabled={!!error || !changed || stale || !edit} onClick={save}>공간 저장</button>
           <button disabled={!changed} onClick={reset}>되돌리기</button>
         </div>
         <div className="group">
           <h4>조명 종류 (빛 각도·움직임 범위, 추정값)</h4>
-          {show.fixture_types.map((t) => <TypeRow key={t.id + JSON.stringify([t.beam_deg, t.pan_deg, t.tilt_deg])} t={t} />)}
+          {show.fixture_types.map((t) => <TypeRow key={t.id + JSON.stringify([t.beam_deg, t.pan_deg, t.tilt_deg])} t={t} edit={edit} />)}
         </div>
       </div>
     </section>
   )
 }
 
-function TypeRow({ t }: { t: FixtureType }) {
+function TypeRow({ t, edit: open }: { t: FixtureType; edit: boolean }) {
   const moving = t.kind === 'moving_head'
   const [e, setE] = useState<Required<Pick<TypeEdit, 'beam_deg' | 'pan_deg' | 'tilt_deg'>>>({ beam_deg: [...t.beam_deg], pan_deg: t.pan_deg ?? 540, tilt_deg: t.tilt_deg ?? 270 })
   const edit: TypeEdit = moving ? e : { beam_deg: e.beam_deg }
@@ -153,7 +172,7 @@ function TypeRow({ t }: { t: FixtureType }) {
         <label>~ <Num step={1} value={e.beam_deg[1]} onChange={(x) => setE({ ...e, beam_deg: [e.beam_deg[0], x] })} />°</label>
         {moving && <label>팬 <Num step={1} value={e.pan_deg} onChange={(x) => setE({ ...e, pan_deg: x })} />°</label>}
         {moving && <label>틸트 <Num step={1} value={e.tilt_deg} onChange={(x) => setE({ ...e, tilt_deg: x })} />°</label>}
-        <button disabled={!!error || !changed} onClick={() => send({ t: 'editFixtureType', id: t.id, edit })}>저장</button>
+        <button disabled={!!error || !changed || !open} onClick={() => send({ t: 'editFixtureType', id: t.id, edit })}>저장</button>
       </div>
       {error && <p className="warn">{error}</p>}
     </div>

@@ -21,6 +21,6 @@ getShow:function(){return first.then(function(){return last.show})},getState:fun
 listPorts:function(){return Promise.resolve([])},backupList:function(){return Promise.resolve([])},udmxDriverState:function(){return Promise.reject(new Error('원격'))},
 supportSay:function(t){return ask('/support',{tool:'say',input:{text:t}}).then(function(){return ''},function(e){return e.message})}};
 ['unlock','setPin','pinEnabled'].forEach(function(n){b[n]=function(){no();return Promise.resolve(false)}});
-['lock','udmxInstallDriver','xhdImport','xhdExport','showExport','showImport','backupRestore','startSupport','stopSupport','supportUrl','supportAnswer','supportSave'].forEach(function(n){b[n]=function(){no();return Promise.resolve('')}});
+['lock','udmxInstallDriver','xhdImport','xhdExport','showExport','showImport','backupRestore','startSupport','stopSupport','supportUrl','supportAnswer','supportSave','closeAnswer'].forEach(function(n){b[n]=function(){no();return Promise.resolve('')}});
 window.bitgil=b;
 })()`

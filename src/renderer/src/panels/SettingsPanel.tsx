@@ -1,3 +1,4 @@
+import { ask } from '../Ask'
 import { useEffect, useState } from 'react'
 import type { State } from '../api'
 import { send } from '../api'
@@ -14,10 +15,9 @@ function RemoteQr({ url }: { url: string }) {
 function BackupBox() {
   const [list, setList] = useState<Awaited<ReturnType<typeof window.bitgil.backupList>> | null>(null)
   const [msg, setMsg] = useState('')
-  const restore = (b: { name: string; when: string }) => confirm(`${b.when} 백업으로 되돌릴까요?
+  const restore = (b: { name: string; when: string }) => ask(`${b.when} 백업으로 되돌릴까요?
 지금 쇼는 백업 폴더에 남아 다시 되돌릴 수 있고, 빛길이 다시 켜집니다.
-예배 중에는 하지 마세요.`) &&
-    window.bitgil.backupRestore(b.name).then(setMsg)
+예배 중에는 하지 마세요.`, () => window.bitgil.backupRestore(b.name).then(setMsg))
   return (
     <div className="group">
       <h4>백업 되돌리기</h4>
@@ -37,7 +37,7 @@ function ConnTestBox({ t }: { t: State['output']['test'] }) {
   const [, tick] = useState(0)
   useEffect(() => { if (!t.endsAt) return; const h = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(h) }, [t.endsAt])
   const left = Math.max(0, Math.ceil((t.endsAt - Date.now()) / 1000))
-  const start = (secs: number) => confirm('연결 시험을 시작할까요?\n시험 동안 출력이 켜져서, 조명이 연결돼 있으면 지금 조명 값이 그대로 나갑니다.\n(조명 없이 시험하거나, 먼저 블랙아웃을 켜 두세요)') && send({ t: 'dmxTest', secs })
+  const start = (secs: number) => ask('연결 시험을 시작할까요?\n시험 동안 출력이 켜져서, 조명이 연결돼 있으면 지금 조명 값이 그대로 나갑니다.\n(조명 없이 시험하거나, 먼저 블랙아웃을 켜 두세요)', () => send({ t: 'dmxTest', secs }))
   return <p className="hint">
     연결 시험 — 다른 컴퓨터·USB 포트·허브에서 인터페이스가 잘 붙는지 봅니다{' '}
     {t.endsAt
@@ -150,8 +150,9 @@ export function SettingsPanel({ show, st, onClose, onPin }: { show: import('../.
         직접 넣을 때 주소: {st.remote.urls.join('  또는  ') || '(Wi-Fi 연결 없음)'}<br />
         다른 노트북에서 빛길 화면 그대로(3D 포함, 크롬·엣지): <b>{st.remote.urls.map((u) => `${u}/app/`).join('  또는  ') || '(Wi-Fi 연결 없음)'}</b><br />
         원격 접속 코드: <b>{st.remote.code}</b>{' '}
-        <button onClick={() => confirm('원격 접속 코드를 새로 만들까요?\n지금 연결된 폰은 끊기고, 새 코드(QR)로 다시 연결해야 합니다.') && send({ t: 'remoteNewCode' })}>코드 새로 만들기</button>
-        {' '}· 지금 연결된 폰 {st.remote.clients}대
+        <button onClick={() => ask('원격 접속 코드를 새로 만들까요?\n지금 연결된 폰은 끊기고, 새 코드(QR)로 다시 연결해야 합니다.', () => send({ t: 'remoteNewCode' }))}>코드 새로 만들기</button>
+        {' '}· 지금 연결된 폰 {st.remote.clients}대<br />
+        교인용 공개 Wi-Fi 말고 비밀번호가 있는 방송실 Wi-Fi 에서만 켜세요. 노트북과 폰은 같은 공유기에 바로 붙이고, 조작하는 사람이 바뀌면 [코드 새로 만들기]를 누르세요
         {st.remote.error && <><br /><span style={{ color: '#ff6b6b' }}>{st.remote.error}</span></>}
       </p>}
       </div>
@@ -179,7 +180,7 @@ export function SettingsPanel({ show, st, onClose, onPin }: { show: import('../.
       <h4>쇼 파일 옮기기 (다른 컴퓨터 ↔ USB)</h4>
       <p className="hint">씬·순서 목록·조명 위치가 모두 들어 있는 파일. 집 컴퓨터에서 고친 쇼를 교회 노트북으로 옮길 때 씁니다</p>
       <button onClick={() => window.bitgil.showExport().then(setShowMsg)}>쇼 파일 내보내기</button>{' '}
-      <button onClick={() => confirm('쇼 파일을 가져올까요?\n지금 쇼는 백업 폴더에 남고, 빛길이 다시 켜집니다(출력은 설정대로 다시 시작).\n예배 중에는 하지 마세요.') && window.bitgil.showImport().then(setShowMsg)}>쇼 파일 가져오기</button>
+      <button onClick={() => ask('쇼 파일을 가져올까요?\n지금 쇼는 백업 폴더에 남고, 빛길이 다시 켜집니다(출력은 설정대로 다시 시작).\n예배 중에는 하지 마세요.', () => window.bitgil.showImport().then(setShowMsg))}>쇼 파일 가져오기</button>
       {showMsg && <p className="hint"><b>{showMsg}</b></p>}
       </div>
 
@@ -188,7 +189,7 @@ export function SettingsPanel({ show, st, onClose, onPin }: { show: import('../.
       <div className="group">
       <h4>기존 콘솔 (Mini Pearl 1024 Pro) 백업 파일</h4>
       <p className="hint">콘솔에서 USB로 저장한 .XHD 파일. 씬 번호는 콘솔 자리 그대로 P페이지-페이더 (예: P1-03)</p>
-      <button onClick={() => confirm('콘솔 백업의 씬을 불러올까요?\n같은 번호(P1-01 등) 씬은 콘솔 값으로 바뀌고, 지금 쇼는 백업 폴더에 남습니다.') && window.bitgil.xhdImport().then(setXhdMsg)}>콘솔 백업에서 씬 불러오기</button>{' '}
+      <button onClick={() => ask('콘솔 백업의 씬을 불러올까요?\n같은 번호(P1-01 등) 씬은 콘솔 값으로 바뀌고, 지금 쇼는 백업 폴더에 남습니다.', () => window.bitgil.xhdImport().then(setXhdMsg))}>콘솔 백업에서 씬 불러오기</button>{' '}
       <button onClick={() => window.bitgil.xhdExport().then(setXhdMsg)}>콘솔 백업 파일로 내보내기</button>
       <p className="hint">내보내기: 원본 백업을 고르면 그 복사본에 빛길 씬 값을 써 넣어 새 파일로 저장합니다(원본은 그대로).
         콘솔에 이미 기록된 자리만 쓸 수 있어, 새 자리에 넣으려면 콘솔에서 그 페이더에 아무 장면이나 먼저 기록하고 백업하세요.

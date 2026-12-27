@@ -1,3 +1,4 @@
+import { ask } from '../Ask'
 import { useEffect, useState } from 'react'
 import type { CueStep, Show } from '../../../core/engine/types'
 import type { State } from '../api'
@@ -54,7 +55,7 @@ export function CuePanel({ show, st, setFade }: Props) {
         <div className="apply">
           <button disabled={!listName.trim()} onClick={() => { send({ t: 'editCuelists', op: 'new', name: listName }); setListName('') }}>새 목록</button>
           <button disabled={!listName.trim()} title={`'${cur}' 이름을 바꿉니다`} onClick={() => { send({ t: 'editCuelists', op: 'rename', name: listName }); setListName('') }}>이름 바꾸기</button>
-          <button onClick={() => confirm(`'${cur}' 순서 목록을 지울까요? (백업 폴더에는 남습니다)`) && send({ t: 'editCuelists', op: 'delete' })}>목록 지우기</button>
+          <button onClick={() => ask(`'${cur}' 순서 목록을 지울까요? (백업 폴더에는 남습니다)`, () => send({ t: 'editCuelists', op: 'delete' }))}>목록 지우기</button>
         </div>
         </>
       )}

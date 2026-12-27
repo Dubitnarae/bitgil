@@ -19,6 +19,7 @@ import { ChannelTest, FindPanel } from './panels/FindPanel'
 import { VenuePanel, type Mark } from './panels/VenuePanel'
 import { aimAt, withDrafts, type Aim } from './aim'
 import { Safe, useEmergencyKeys } from './Safe'
+import { AskBox, Question } from './Ask'
 
 /** 폰에서 버튼을 누르면 5초 동안 화면 위쪽 가운데에 알림 */
 function PhoneNote({ note }: { note: State['phone'] }) {
@@ -75,7 +76,6 @@ export default function App() {
   const master = shown === 'live' ? (st.blackout ? 0 : finding ? 1 : st.master * (st.sound ?? 1)) : 1
   const pointing = aim !== null && selected.length > 0
   const drafted = aim ? withDrafts(show, aim.drafts) : show
-  const draft = st.editMode ? venueDraft : null // 편집 모드가 끝나 패널이 사라지면 저장된 공간으로
 
   return (
     <div className="app">
@@ -84,8 +84,8 @@ export default function App() {
       <main>
         <div className={'view ' + shown + (pointing ? ' pointing' : '')}>
           {/* key: 화면 품질을 바꾸면 3D 를 다시 열어 본다 */}
-          <Safe what="3D 화면을" key={st.quality.used}><Stage3D show={draft ? { ...drafted, venue: draft.venue } : drafted} mark={draft?.mark} values={values} master={master} selected={finding ? [st.find!] : selected}
-            onVenuePick={draft ? (key) => setVenuePick({ key, at: Date.now() }) : undefined}
+          <Safe what="3D 화면을" key={st.quality.used}><Stage3D show={venueDraft ? { ...drafted, venue: venueDraft.venue } : drafted} mark={venueDraft?.mark} values={values} master={master} selected={finding ? [st.find!] : selected}
+            onVenuePick={venueDraft ? (key) => setVenuePick({ key, at: Date.now() }) : undefined}
             onSelect={onSelect} onClear={() => !multi && setSelected([])} /* 여러 개 고르는 중엔 빗나간 터치로 다 지워지지 않게 */ quality={st.quality.used}
             onPoint={pointing ? (p) => setAim(aimAt(show, st, selected, p, aim!)) : undefined} /></Safe>
           <span className="viewtag">{st.chTest ? `실제 출력 · 채널 ${st.chTest.ch} 시험 중 (3D는 채널 시험을 안 보여 줌)` : finding ? '실제 출력 · 조명 찾기 중' : shown === 'live' ? '실제 출력' : '미리보기'}</span>
@@ -100,7 +100,8 @@ export default function App() {
           <FixturePanel show={show} st={st} selected={selected} setSelected={setSelected} multi={multi} setMulti={setMulti} aim={aim} setAim={setAim} />
           {st.editMode && !finding && <FindPanel show={show} st={st} selected={selected} />}
           {st.editMode && !finding && <ChannelTest st={st} />}
-          {st.editMode && <VenuePanel show={show} onDraft={setVenueDraft} pick={venuePick} />}
+          {/* 고치던 중에 편집 모드가 닫혀도 입력한 값이 사라지지 않게 남겨 둔다(저장만 막음) */}
+          {(st.editMode || venueDraft) && <VenuePanel show={show} edit={st.editMode} onDraft={setVenueDraft} pick={venuePick} />}
         </Safe></aside>
       </main>
       <footer><Safe what="씬 페이더를">
@@ -114,6 +115,9 @@ export default function App() {
       {pin && <PinDialog mode={pin} onClose={() => setPin(null)} />}
       {st.resume ? <ResumeNotice st={st} /> : <UpdateNotice st={st} />}
       <PhoneNote note={st.phone} />
+      <AskBox />
+      {st.closing && !window.bitgil.remote && !window.bitgil.supportView && <Question yesLabel="끄기" text={'지금 조명으로 출력 중입니다.\n빛길을 끄면 조명 신호가 끊깁니다. 그래도 끌까요?'}
+        yes={() => window.bitgil.closeAnswer(true)} no={() => window.bitgil.closeAnswer(false)} />}
     </div>
   )
 }

@@ -112,6 +112,7 @@ function setDmxType(type: DmxType) {
   enttec.setEnabled(on)
 }
 let win: BrowserWindow | null = null
+let closing = false // 출력 중에 창을 닫으려 해서 화면에서 묻는 중
 // 출력이 켜져 있는 동안은 컴퓨터가 절전·화면 꺼짐으로 들어가지 않게 막는다(예배 중 조명 신호가 끊기지 않게)
 let awake: number | null = null
 function keepAwake() {
@@ -156,7 +157,7 @@ async function startIeum() {
   })
 }
 app.on('will-quit', () => { ieumGate?.close(); ieumScreen?.close() })
-function pushRemote(event: string, json: string) { for (const r of [remote, ieumScreen]) r?.push(event, json) }
+function pushRemote(event: string, json: string, guest?: string) { for (const r of [remote, ieumScreen]) r?.push(event, json, guest) }
 const sceneName = (id?: string) => engine.show.scenes.find((s) => s.id === id)?.name ?? ''
 // shortcut: 판 표시는 그림 길이 — 덮어써도 길이가 같으면 폰이 옛 그림을 보일 수 있음, 문제되면 해시로
 const thumbKey = (id?: string) => {
@@ -222,7 +223,7 @@ function phoneCmd(c: PhoneCmd) {
   const cueName = (d: number) => sceneName(engine.show.cuelist[engine.cue + d]?.scene) || '없음'
   phoneNote = { text: c.c === 'blackout' ? (c.on ? '블랙아웃' : '블랙아웃 해제') : c.c === 'default' ? '기본 조명' : c.c === 'master' ? `전체 밝기 ${Math.round(c.value * 100)}%` : c.c === 'prev' ? `이전 씬 — ${cueName(-1)}` : c.c === 'autoStop' ? '자동 진행 멈춤' : `다음 씬 — ${cueName(1)}`, at: Date.now() }
   try {
-    if (c.c === 'blackout') engine.blackout = c.on
+    if (c.c === 'blackout') runCommand(engine, { t: 'blackout', on: c.on }, Date.now())
     else if (c.c === 'autoStop') runCommand(engine, { t: 'autoCue', on: false }, Date.now())
     else if (c.c === 'master') runCommand(engine, { t: 'master', value: c.value }, Date.now())
     else runCommand(engine, { t: c.c === 'next' ? 'nextCue' : c.c === 'prev' ? 'prevCue' : 'default' }, Date.now())
@@ -290,6 +291,7 @@ function buildState(): State {
     pinEnabled: settings.pinEnabled,
     phone: phoneNote,
     support: support.state(),
+    closing,
     remote: { on: !!remote, code: settings.remoteCode, urls: lanUrls(), error: remoteError, clients: remote?.clients() ?? 0 },
     saveError,
     version: app.getVersion(),
@@ -297,6 +299,9 @@ function buildState(): State {
     update: { text: update.text, notice: update.notice, on: settings.autoUpdate, lastCheck: settings.lastUpdateCheck }
   }
 }
+
+/** 이 기기에서 PIN 을 안 넣은 원격 화면에 보낼 상태: 노트북이 편집 모드여도 운영 화면으로(안 그러면 고친 것이 저장된 줄 안다), 업데이트는 묻지 않게 */
+const guestState = (s: State): State => ({ ...s, editMode: false, update: { ...s.update, notice: null } })
 
 // 원격 지원: 현장에서 요청한 동안만 인터넷에 여는 보기·제안 전용 문. 조작되는 폰 원격 서버와는 따로다
 const support = makeSupport({
@@ -312,7 +317,7 @@ const support = makeSupport({
     udmx_driver: await checkDriver().catch(String),
     error_log: (await readFile(errorFile, 'utf-8').catch(() => '')).slice(-64_000).split('\n').slice(-200)
   }),
-  run: (cmds) => cmds.forEach(runSend),
+  run: (cmds) => cmds.forEach((c) => { touchEdit(c); runSend(c) }),
   editOpen: () => edit.isOpen(Date.now()),
   log: logError
 })
@@ -325,7 +330,7 @@ function sendState() {
     if (win || remote?.appClients()) {
       const state = buildState()
       const json = JSON.stringify(state)
-      if (json !== lastSent) { win?.webContents.send('state', state); pushRemote('state', json) }
+      if (json !== lastSent) { win?.webContents.send('state', state); pushRemote('state', json, JSON.stringify(guestState(state))) }
       lastSent = json
     }
   } catch (err) { logError('화면 상태 전송', err) } // 여기서 멈추면 화면이 굳으므로 다음 번을 꼭 예약한다
@@ -461,8 +466,8 @@ api.supportUrl = () => support.url()
 api.supportSay = (text: unknown) => support.say(text)
 api.supportAnswer = (id: number, yes: unknown) => support.answer(id, yes)
 api.supportSave = async (names: unknown) => {
-  if (!win) return ''
-  const dst = await dialog.showSaveDialog(win, { title: '진단 파일 저장', defaultPath: `빛길 진단 ${new Date().toLocaleDateString('sv')}.json`, filters: [{ name: '진단 파일', extensions: ['json'] }] })
+  // 운영 모드에서도 열리는 창이라 빛길 창에 붙이지 않는다(붙이면 닫을 때까지 블랙아웃이 안 눌림)
+  const dst = await dialog.showSaveDialog({ title: '진단 파일 저장', defaultPath: `빛길 진단 ${new Date().toLocaleDateString('sv')}.json`, filters: [{ name: '진단 파일', extensions: ['json'] }] })
   if (dst.canceled || !dst.filePath) return ''
   try {
     writeFileSync(dst.filePath, await support.file(names === true), 'utf-8')
@@ -470,12 +475,16 @@ api.supportSave = async (names: unknown) => {
   } catch (err) { return `저장하지 못했습니다: ${err instanceof Error ? err.message : err}` }
 }
 
+// 출력 중에 창을 닫으려 하면 화면 안에서 묻는다(창에 붙는 확인 창은 블랙아웃을 막는다). 답은 노트북에서만
+api.closeAnswer = (yes: unknown) => { closing = false; if (yes === true) win?.destroy() }
+
+/** 조작이 있으면 편집 모드 10분을 다시 센다. 마이크 값은 저절로 오므로 빼고, PIN 안 넣은 기기의 조작에는 부르지 않는다 */
+const touchEdit = (c: Command) => { if (c?.t !== 'soundLevel') edit.touch(Date.now()) }
 api.send = (c: Command) => { try { runSend(c) } catch (err) { console.error(err) } }
 /** 명령 하나 실행. 안 되면 오류를 던진다 */
 function runSend(c: Command): void {
   const now = Date.now()
   if (!edit.isOpen(now) && !allowedInOperation(c, engine.show)) return console.warn('운영 모드라 막은 명령', c.t)
-  if (c.t !== 'soundLevel') edit.touch(now) // 마이크 값은 저절로 오므로 편집 모드 10분 닫힘을 미루지 않게
   if (c.t === 'output') { if (connTest) finishConnTest(now); enttec.setEnabled(c.on); return keepAwake() }
   if (c.t === 'dmxTest') return startConnTest(c.secs)
   if (c.t === 'dmxType' && !['pro', 'open', 'udmx'].includes(c.type)) return
@@ -498,14 +507,20 @@ function runSend(c: Command): void {
   if (c.t === 'faderMode') saveSettings({ ...settings, faderMode: (settings.faderMode = engine.faderMode) })
 }
 ipcMain.handle('api', (_e, name: string, ...args: unknown[]) => api[name]?.(...args))
-ipcMain.on('cmd', (_e, c: Command) => api.send(c))
+ipcMain.on('cmd', (_e, c: Command) => { touchEdit(c); api.send(c) })
 // 원격 전체 화면에서 부를 때. 파일 고르기 창이 뜨는 기능·드라이버 설치는 노트북 앞에서만(원격에서는 창이 노트북에 떠서 아무도 못 봄)
-const LOCAL_ONLY = ['udmxInstallDriver', 'xhdImport', 'xhdExport', 'showExport', 'showImport', 'backupRestore', 'startSupport', 'supportUrl', 'supportAnswer', 'supportSave']
+const LOCAL_ONLY = ['udmxInstallDriver', 'xhdImport', 'xhdExport', 'showExport', 'showImport', 'backupRestore', 'startSupport', 'stopSupport', 'supportUrl', 'supportSay', 'supportAnswer', 'supportSave', 'closeAnswer']
+// 이 기기에서 PIN 을 넣어야 부를 수 있는 기능
+const PIN_ONLY = ['lock', 'listPorts', 'udmxDriverState', 'backupList']
 function remoteApi(name: string, args: unknown[], trusted: boolean, from: string) {
   if (LOCAL_ONLY.includes(name)) return '이 기능은 빛길 노트북 화면에서만 할 수 있습니다'
   if (!Object.hasOwn(api, name)) throw new Error('없는 기능입니다')
   // 노트북이 편집 모드여도 이 기기에서 PIN을 넣지 않았으면 운영 모드 명령만
-  if (name === 'send' && !trusted && !allowedInOperation(args[0] as Command, engine.show)) return console.warn('원격: PIN 안 넣은 기기라 막은 명령', (args[0] as Command)?.t)
+  const c = args[0] as Command
+  const guestOk = name === 'send' ? c.t !== 'updateChoice' && c.t !== 'checkUpdate' && allowedInOperation(c, engine.show) : !PIN_ONLY.includes(name)
+  if (!trusted && !guestOk) throw new Error('이 기기에서 PIN을 넣어 편집 모드를 열어야 할 수 있습니다')
+  if (name === 'getState' && !trusted) return guestState(buildState())
+  if (name === 'send' && trusted) touchEdit(c)
   const r = api[name](...args)
   if (name === 'send') phoneNote = { text: `${from}에서 조작`, at: Date.now() }
   if (name === 'unlock' && r === true) phoneNote = { text: `${from}에서 편집 모드 열림`, at: Date.now() }
@@ -523,14 +538,18 @@ app.whenReady().then(() => {
   })
   win.removeMenu()
   keepAwake() // '시작할 때 바로 출력'이 켜져 있을 때
-  // 출력 중에 창을 닫으면 한 번 물어본다. 묻는 동안에도 출력 루프가 돌도록 기다리지 않는 창(showMessageBox)을 쓴다.
+  // 출력 중에 창을 닫으면 한 번 물어본다. 묻는데 또 닫으면 화면이 멈춘 것일 수 있어 따로 뜨는 확인 창으로(출력 루프가 돌도록 기다리지 않는 창)
+  let asked = false
   win.on('close', (e) => {
     if (!enttec.enabled || !win) return
     e.preventDefault()
-    dialog.showMessageBox(win, {
+    if (!closing) { closing = true; return }
+    if (asked) return
+    asked = true
+    dialog.showMessageBox({
       type: 'warning', title: '빛길', message: '지금 조명으로 출력 중입니다.', detail: '빛길을 끄면 조명 신호가 끊깁니다. 그래도 끌까요?',
       buttons: ['끄기', '취소'], defaultId: 1, cancelId: 1, noLink: true
-    }).then((r) => { if (r.response === 0) win?.destroy() })
+    }).then((r) => { asked = false; api.closeAnswer(r.response === 0) })
   })
   win.on('closed', () => (win = null))
   // 화면 부분만 죽으면(그래픽 오류·메모리 부족) 다시 불러온다. 켜자마자 또 죽으면 끝없이 되풀이하지 않게 10초에 한 번만

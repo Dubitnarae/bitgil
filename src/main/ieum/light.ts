@@ -92,13 +92,15 @@ export function makeLight(get: () => LightNow, note: (text: string) => void) {
       return done(`「${scene.name}」 씬으로 바꿨습니다.`)
     }
     if (action === 'default') {
+      if (!e.show.scenes.length) return no('기본 조명으로 켤 씬이 없습니다.')
       runCommand(e, { t: 'default' }, now)
       return done('기본 조명을 켰습니다.')
     }
     const on = action === 'blackout.on'
     if (!on && action !== 'blackout.off') return no('모르는 동작입니다.')
     if (e.blackout === on) return done(on ? '이미 블랙아웃입니다.' : '블랙아웃이 아닙니다.', true)
-    e.blackout = on
+    if (on) e.setBlackout(now, true)
+    else e.blackout = false
     return done(on ? '블랙아웃을 켰습니다.' : '블랙아웃을 풀었습니다.')
   }
 

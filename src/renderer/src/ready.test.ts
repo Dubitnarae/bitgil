@@ -11,7 +11,7 @@ const levels = (s: any, sh: any) => readyChecks(s, sh).map((c) => c.level)
 
 describe('예배 준비 점검', () => {
   it('모두 정상이면 ok, 원격 꺼짐은 info', () => {
-    expect(levels(st(), show())).toEqual(['ok', 'ok', 'ok', 'ok', 'info'])
+    expect(levels(st(), show())).toEqual(['ok', 'ok', 'ok', 'ok', 'info', 'info'])
   })
   it('문제마다 경고', () => {
     expect(levels(st({ output: { enabled: false } }), show())[0]).toBe('warn')

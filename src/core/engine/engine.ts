@@ -28,6 +28,7 @@ export class Engine implements Side {
   preview: Values = {}
   master = 1
   blackout = false
+  private darkAt = 0 // 블랙아웃을 켠 시각
   faders: Levels = {} // LIVE 페이더 위치(페이드가 끝났을 때 목표)
   previewFaders: Levels = {}
   faderMode: FaderMode = 'live'
@@ -229,6 +230,12 @@ export class Engine implements Side {
   /** 전체 밝기에 곱할 소리 배율. 0.5초 넘게 소식이 없으면(창 멈춤·마이크 끊김) 1 — 조명이 어두워진 채로 남지 않게 */
   soundFactor(now: number): number {
     return this.soundOn && now - this.soundLevel.at <= 500 ? this.soundLevel.factor : 1
+  }
+
+  /** 블랙아웃 켜기/끄기. 켠 직후 0.7초의 끄기는 무시한다: 급해서 두 번 누르거나 둘이 같이 누르면 도로 밝아지므로 */
+  setBlackout(now: number, on: boolean) {
+    if (on && !this.blackout) this.darkAt = now
+    if (on || Math.abs(now - this.darkAt) >= 700) this.blackout = on
   }
 
   /** 채널 시험 시작·바꾸기 또는 끝내기(null). 끝내면 바로 원래 출력으로 돌아간다. */

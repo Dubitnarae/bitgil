@@ -14,6 +14,9 @@ const BARS: [keyof Effect & ('size' | 'speed' | 'repeat' | 'spread'), string, nu
  * 조명 순서 = 3D 에서 고른 순서 = 물결이 지나가는 순서.
  */
 export function EffectEditor({ scene, selected, onClose }: { scene: Scene; selected: string[]; onClose: () => void }) {
+  const [saved] = useState(() => JSON.stringify(scene.effects ?? [])) // 열 때 저장돼 있던 효과
+  const stale = JSON.stringify(scene.effects ?? []) !== saved // 여는 동안 다른 기기에서 저장함
+  const [msg, setMsg] = useState('')
   const [list, setList] = useState<Effect[]>(() => structuredClone(scene.effects ?? []))
   useEffect(() => { send({ t: 'selectScene', id: scene.id }) }, [scene.id]) // 미리보기에 이 씬을 올려야 효과가 보인다
   useEffect(() => { send({ t: 'effectDraft', id: scene.id, effects: list }) }, [scene.id, list])
@@ -29,7 +32,8 @@ export function EffectEditor({ scene, selected, onClose }: { scene: Scene; selec
     if (bpm) change(i, { speed: bpm })
   }
   const add = () => {
-    if (!selected.length) return alert('3D 화면에서 효과를 줄 조명을 먼저 고르세요 (Shift·Ctrl+클릭, 누른 순서 = 물결 순서)')
+    if (!selected.length) return setMsg('3D 화면에서 효과를 줄 조명을 먼저 고르세요 (Shift·Ctrl+클릭, 누른 순서 = 물결 순서)')
+    setMsg('')
     setList([...list, { type: 'wave', fixtures: [...selected], size: 100, speed: 30, repeat: 1, spread: 100 }])
   }
   return (
@@ -56,9 +60,11 @@ export function EffectEditor({ scene, selected, onClose }: { scene: Scene; selec
           ))}
         </div>
       ))}
+      {msg && <p className="warn">{msg}</p>}
+      {stale && <p className="warn">다른 기기에서 이 씬의 효과를 바꿨습니다. 닫고 다시 열어야 저장할 수 있습니다.</p>}
       <div className="row">
         <button onClick={add}>＋ 효과 추가</button>
-        <button className="go" onClick={() => { send({ t: 'setEffects', id: scene.id, effects: list }); onClose() }}>저장</button>
+        <button className="go" disabled={stale} onClick={() => { send({ t: 'setEffects', id: scene.id, effects: list }); onClose() }}>저장</button>
         <button onClick={onClose}>닫기 (저장 안 함)</button>
       </div>
     </div>
