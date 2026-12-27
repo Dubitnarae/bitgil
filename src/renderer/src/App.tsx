@@ -43,6 +43,7 @@ export default function App() {
   const [monitor, setMonitor] = useState(false)
   const [settings, setSettings] = useState(false)
   const [ready, setReady] = useState(false)
+  const [noteRead, setNoteRead] = useState(false)
   const [guide, setGuide] = useState(() => !localStorage.getItem('bitgil-guide-seen')) // 처음 켰을 때만 저절로
   const [support, setSupport] = useState(!!window.bitgil.supportView)
   const [pin, setPin] = useState<'unlock' | 'set' | 'change' | 'off' | null>(null)
@@ -80,6 +81,7 @@ export default function App() {
   return (
     <div className="app">
       <TopBar st={st} view={view} setView={setView} onSettings={() => setSettings(!settings)} onPin={setPin} onReady={() => setReady(true)} onGuide={() => setGuide(!guide)} onSupport={() => setSupport(!support)} />
+      {st.startNote && !noteRead && <div className="support-bar" role="alert"><b>{st.startNote}</b> <button onClick={() => setNoteRead(true)}>확인</button></div>}
       <SupportBar st={st} onOpen={() => setSupport(true)} />
       <main>
         <div className={'view ' + shown + (pointing ? ' pointing' : '')}>

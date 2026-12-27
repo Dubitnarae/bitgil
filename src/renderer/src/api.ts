@@ -33,6 +33,7 @@ export interface State {
   frame: number[]
   ieumAuto: boolean // 설정: 이음길 시간표가 씬을 저절로 바꿔도 됨
   saveError: string
+  startNote: string // 쇼·설정 파일을 못 읽어 다른 것으로 켰을 때의 설명(빈 값 = 정상)
   version: string
   update: {
     text: string // 상단에 보일 상태(빈 값 = 알릴 것 없음)

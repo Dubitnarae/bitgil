@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import type { FaderMode } from '../core/engine/engine'
 import type { QualitySetting } from './quality'
@@ -37,19 +37,36 @@ const DEFAULTS: Settings = { faderMode: 'live', dmxPort: '', dmxType: 'pro', out
 const dir = () => join(app.getPath('appData'), '빛길')
 const file = () => join(dir(), 'settings.json')
 
-export function loadSettings(): Settings {
-  try {
-    if (existsSync(file())) return { ...DEFAULTS, ...JSON.parse(readFileSync(file(), 'utf-8')) }
-  } catch (err) {
-    console.error('설정 파일을 읽지 못해 기본값을 씁니다', err)
-  }
-  return { ...DEFAULTS }
+const bak = () => file() + '.bak'
+
+function read(path: string): Settings {
+  const v = JSON.parse(readFileSync(path, 'utf-8').replace(/^\uFEFF/, ''))
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('설정 형식이 아님')
+  return { ...DEFAULTS, ...v }
 }
 
-/** 임시 파일에 쓴 뒤 바꿔치기(저장 중 꺼져도 파일이 깨지지 않게) */
+/** 깨진 설정은 직전 저장본(.bak)으로 켜고 tell 로 알린다. 파일이 아예 없으면 처음 켠 것(또는 PIN 을 잊어 지운 것)이라 기본값 */
+export function loadSettings(tell: (text: string, err?: unknown) => void = () => {}): Settings {
+  if (!existsSync(file())) return { ...DEFAULTS }
+  try { return read(file()) } catch (err) {
+    try { renameSync(file(), join(dir(), 'settings.깨짐.json')) } catch { /* 그대로 둠 */ }
+    try {
+      const s = read(bak())
+      tell('설정 파일이 깨져 직전 저장본으로 켰습니다. 마지막에 바꾼 설정이 빠졌을 수 있습니다.', err)
+      return s
+    } catch {
+      tell('설정 파일이 깨져 처음 설정으로 켰습니다. 편집 모드 → 설정에서 DMX 인터페이스 종류와 PIN 을 다시 정해 주세요.', err)
+      return { ...DEFAULTS }
+    }
+  }
+}
+
+/** 임시 파일에 쓰고 디스크까지 내려간 뒤 바꿔치기(저장 중 정전에도 파일이 깨지지 않게). 읽히는 직전 파일은 .bak 으로 */
 export function saveSettings(s: Settings) {
   mkdirSync(dir(), { recursive: true })
   const tmp = file() + '.tmp'
-  writeFileSync(tmp, JSON.stringify(s, null, 2), 'utf-8')
+  const fd = openSync(tmp, 'w')
+  try { writeSync(fd, JSON.stringify(s, null, 2)); fsyncSync(fd) } finally { closeSync(fd) }
+  try { read(file()); copyFileSync(file(), bak()) } catch { /* 아직 없거나 깨진 파일은 남기지 않는다 */ }
   renameSync(tmp, file())
 }

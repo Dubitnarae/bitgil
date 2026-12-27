@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Show } from '../core/engine/types'
@@ -39,7 +39,40 @@ describe('쇼 파일 저장', () => {
     show.name = 'B'
     saveShowFile(dir, show, new Date(2026, 10, 8, 12, 0, 1)) // 백업 = A
     writeFileSync(join(dir, SHOW_FILE), '{깨진 파일')
-    expect(loadShowFile(dir, starter).name).toBe('A')
+    const notes: string[] = []
+    expect(loadShowFile(dir, starter, (text) => notes.push(text)).name).toBe('A')
+    expect(notes).toEqual([expect.stringContaining('백업(2026-11-08 12:00:01)')])
+    // 깨진 파일은 따로 두어, 다음 저장 때 백업으로 들어가지 않는다
+    saveShowFile(dir, show)
+    expect(readdirSync(join(dir, BACKUP_DIR))).toHaveLength(1)
+    expect(readdirSync(dir).filter((n) => n.startsWith('깨진 쇼'))).toHaveLength(1)
+  })
+  it('쇼 파일만 없어졌으면 백업으로 열고 알린다. 처음 켤 때와 정상일 때는 알리지 않는다', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bitgil-'))
+    const notes: string[] = []
+    const load = () => loadShowFile(dir, starter, (text) => notes.push(text))
+    load()
+    saveShowFile(dir, { ...starterShow(), name: 'A' })
+    writeFileSync(join(dir, SHOW_FILE), '\uFEFF' + readFileSync(join(dir, SHOW_FILE), 'utf-8')) // 메모장으로 저장한 파일
+    expect(load().name).toBe('A')
+    expect(notes).toEqual([])
+    saveShowFile(dir, { ...starterShow(), name: 'B' })
+    unlinkSync(join(dir, SHOW_FILE))
+    expect(load().name).toBe('A')
+    expect(notes).toHaveLength(1)
+  })
+  it('저장이 실패하는 동안 백업이 밀려나지 않는다', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bitgil-'))
+    const show = starterShow()
+    for (let i = 0; i < 3; i++) saveShowFile(dir, show, new Date(2026, 10, 8, 12, 0, i))
+    const before = readdirSync(join(dir, BACKUP_DIR))
+    // 쇼 파일 자리에 지울 수 없는 것이 있어 바꿔치기가 안 되는 상황
+    chmodSync(join(dir, SHOW_FILE), 0o444)
+    let failed = 0
+    for (let i = 10; i < 25; i++) try { saveShowFile(dir, show, new Date(2026, 10, 8, 12, 0, i)) } catch { failed++ }
+    chmodSync(join(dir, SHOW_FILE), 0o666)
+    expect(failed).toBe(15)
+    expect(readdirSync(join(dir, BACKUP_DIR))).toEqual(before)
   })
 })
 

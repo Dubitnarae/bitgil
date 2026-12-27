@@ -11,6 +11,8 @@ it('오류 로그: 파일에 남기고, 같은 오류는 1분에 한 번만', ()
   log('출력 루프', err, 0)
   log('출력 루프', err, 25) // 되풀이 → 건너뜀
   log('출력 루프', '다른 오류', 50)
+  log('출력 루프', err, 75) // 다른 오류와 번갈아 나도 건너뜀
+  log('출력 루프', '다른 오류', 100)
   log('출력 루프', err, 100_000)
   const lines = readFileSync(file, 'utf-8').split('\n').filter((l) => /^\d{4}-/.test(l))
   expect(lines).toHaveLength(3)

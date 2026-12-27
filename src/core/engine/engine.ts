@@ -401,7 +401,8 @@ export class Engine implements Side {
     const prefix = opts.temp ? 'T-' : 'U-'
     const n = Math.max(0, ...this.show.scenes.filter((x) => x.id.startsWith(prefix)).map((x) => Number(x.id.slice(2)) || 0)) + 1
     const id = prefix + String(n).padStart(2, '0')
-    this.show.scenes.push({ id, name: cleanName(name) || id, fade_seconds: 2, values, ...(opts.temp ? { temp: true } : {}), ...(thumb ? { thumb } : {}) })
+    const plain = opts.temp && this.show.scenes.filter((x) => x.temp).length >= 50 // 쇼 파일이 커지면 저장할 때 조명 신호가 멈칫하므로 그림은 뺀다
+    this.show.scenes.push({ id, name: cleanName(name) || id, fade_seconds: 2, values, ...(opts.temp ? { temp: true } : {}), ...(thumb && !plain ? { thumb } : {}) })
     return id
   }
 

@@ -21,6 +21,7 @@ export function readyChecks(st: State, show: Show): Check[] {
     {
       name: '쇼 파일',
       ...(st.saveError ? { level: 'bad' as Level, text: st.saveError }
+        : st.startNote ? { level: 'warn' as Level, text: st.startNote }
         : { level: 'ok' as Level, text: `저장 문제 없음 · 씬 ${show.scenes.length}개 · 순서 '${show.cuelist_name || '기본 순서'}' ${show.cuelist.length}줄` })
     },
     {

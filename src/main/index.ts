@@ -1,6 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker } from 'electron'
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, rename, writeFile } from 'node:fs/promises'
 import { mergeScenes, scenesToXhd, xhdToScenes } from './xhd'
 import { overlaps } from '../core/engine/patch'
 import { join } from 'node:path'
@@ -43,25 +42,34 @@ const logError = makeErrorLog(errorFile)
 
 // 사용자 쇼 파일은 문서\빛길\show.bitgil.json (없으면 시작 데이터로 시작, 처음 바뀔 때 저장)
 const showDir = join(app.getPath('documents'), '빛길')
-const engine = new Engine(loadShowFile(showDir, join(app.getAppPath(), 'data/starter-show.bitgil.json')))
+// 쇼·설정 파일을 못 읽어 다른 것으로 켰으면 화면에 보인다
+const startNotes: string[] = []
+const startNote = (text: string, err?: unknown) => { startNotes.push(text); logError(text, err) }
+const engine = new Engine(loadShowFile(showDir, join(app.getAppPath(), 'data/starter-show.bitgil.json'), startNote))
 let saveError = ''
+let saveRetry: NodeJS.Timeout | undefined
 
 let showRev = 0 // 원격 지원 화면이 쇼가 바뀐 때만 다시 받게
-/** 쇼(씬 목록)가 바뀌면 파일에 저장하고 화면에 새 쇼를 보낸다 */
-function showChanged() {
-  showRev++
+function saveShow() {
+  clearTimeout(saveRetry)
   try {
     saveShowFile(showDir, engine.show)
     saveError = ''
   } catch (err) {
-    saveError = `쇼 파일을 저장하지 못했습니다: ${err instanceof Error ? err.message : err}`
-    console.error(err)
+    saveError = `쇼 파일을 저장하지 못했습니다(5초마다 다시 해 봅니다): ${err instanceof Error ? err.message : err}`
+    logError('쇼 파일 저장', err)
+    saveRetry = setTimeout(saveShow, 5000) // 백신·동기화 프로그램이 잠깐 잡고 있을 때
   }
+}
+/** 쇼(씬 목록)가 바뀌면 파일에 저장하고 화면에 새 쇼를 보낸다 */
+function showChanged() {
+  showRev++
+  saveShow()
   win?.webContents.send('show', engine.show)
   pushRemote('show', JSON.stringify(engine.show))
 }
 const output = new VirtualOutput() // 채널 모니터용, 항상 마지막 프레임을 기억
-const settings = loadSettings()
+const settings = loadSettings(startNote)
 engine.faderMode = settings.faderMode
 // 시작 기본은 '출력 대기'(장비로 안 보냄). 설정에서 '시작할 때 바로 출력'을 켰을 때만 바로 내보낸다.
 // COM 포트 방식(pro·open)과 uDMX(USB 제어 전송)는 따로 있고, 설정 dmxType 에 맞는 하나만 쓴다
@@ -123,7 +131,10 @@ function keepAwake() {
 const edit = new EditMode() // 시작은 항상 운영 모드
 
 // 폰 원격: 설정에서 켰을 때만 같은 Wi-Fi에 연다. 접속 코드는 처음 한 번 만든다.
-if (!settings.remoteCode) saveSettings({ ...settings, remoteCode: (settings.remoteCode = String(randomInt(1_000_000)).padStart(6, '0')) })
+if (!settings.remoteCode) {
+  settings.remoteCode = String(randomInt(1_000_000)).padStart(6, '0')
+  try { saveSettings(settings) } catch (err) { logError('설정 저장', err) } // 저장이 안 돼도 켜지기는 해야 한다
+}
 let remote: ReturnType<typeof startRemote> | null = null
 let remoteError = ''
 function setRemote(on: boolean) {
@@ -295,6 +306,7 @@ function buildState(): State {
     closing,
     remote: { on: !!remote, code: settings.remoteCode, urls: lanUrls(), error: remoteError, clients: remote?.clients() ?? 0 },
     saveError,
+    startNote: startNotes.join(' '),
     version: app.getVersion(),
     quality: { set: settings.quality, used: quality(), cores: cpus().length, memGB: Math.round(totalmem() / 1024 ** 3) },
     update: { text: update.text, notice: update.notice, on: settings.autoUpdate, lastCheck: settings.lastUpdateCheck }
@@ -394,9 +406,11 @@ api.xhdImport = async () => {
   const r = await dialog.showOpenDialog(win, { title: '콘솔 백업에서 씬 불러오기', filters: xhdFilter, properties: ['openFile'] })
   if (r.canceled || !r.filePaths[0]) return ''
   try {
+    // 느린 USB 에서 읽는 동안 조명 신호가 멈추지 않게 기다리지 않는 읽기로(아래 파일 쓰기도 같음)
+    const buf = await readFile(r.filePaths[0])
     // 파일 창이 떠 있는 동안 편집 모드가 닫혔을 수 있다
     if (!edit.isOpen(Date.now())) return '편집 모드가 닫혀 불러오지 않았습니다. 다시 열고 해 주세요'
-    const scenes = xhdToScenes(readFileSync(r.filePaths[0]), engine.show)
+    const scenes = xhdToScenes(buf, engine.show)
     const on = scenes.filter((s) => engine.faders[s.id] > 0)
     if (on.length) return `지금 켜져 있는 씬(${on.map((s) => sceneName(s.id)).join(', ')})이 들어 있어 불러오지 않았습니다. 실제 조명이 바로 바뀌므로 다른 씬으로 바꾼 뒤 불러와 주세요`
     const { replaced, added } = mergeScenes(engine.show, scenes)
@@ -413,9 +427,9 @@ api.xhdExport = async () => {
   if (dst.canceled || !dst.filePath) return ''
   if (dst.filePath.toLowerCase() === base.toLowerCase()) return '원본 백업은 그대로 두어야 합니다. 다른 이름으로 저장해 주세요'
   try {
-    const { buf, written, skipped, unpatched } = scenesToXhd(readFileSync(base), engine.show)
-    writeFileSync(dst.filePath + '.tmp', buf)
-    renameSync(dst.filePath + '.tmp', dst.filePath)
+    const { buf, written, skipped, unpatched } = scenesToXhd(await readFile(base), engine.show)
+    await writeFile(dst.filePath + '.tmp', buf)
+    await rename(dst.filePath + '.tmp', dst.filePath)
     return `내보냈습니다: 씬 ${written.length}개` +
       (skipped.length ? ` · 콘솔에 같은 자리(P페이지-페이더)가 없어 뺀 씬: ${skipped.join(', ')}` : '') +
       (unpatched ? ` · 콘솔 패치에 없는 채널 값 ${unpatched}개는 빠짐` : '')
@@ -432,8 +446,8 @@ api.showExport = async () => {
   const dst = await dialog.showSaveDialog(win, { title: '쇼 파일 내보내기 (USB 등)', defaultPath: `빛길 쇼 ${when}.bitgil.json`, filters: showFilter })
   if (dst.canceled || !dst.filePath) return ''
   try {
-    writeFileSync(dst.filePath + '.tmp', JSON.stringify(engine.show, null, 2), 'utf-8')
-    renameSync(dst.filePath + '.tmp', dst.filePath)
+    await writeFile(dst.filePath + '.tmp', JSON.stringify(engine.show, null, 2), 'utf-8')
+    await rename(dst.filePath + '.tmp', dst.filePath)
     return `내보냈습니다: ${dst.filePath}`
   } catch (err) { return `내보내지 못했습니다: ${err instanceof Error ? err.message : err}` }
 }
@@ -442,9 +456,15 @@ api.showImport = async () => {
   const r = await dialog.showOpenDialog(win, { title: '쇼 파일 가져오기', filters: showFilter, properties: ['openFile'] })
   if (r.canceled || !r.filePaths[0]) return ''
   try {
-    saveShowFile(showDir, openShow(readFileSync(r.filePaths[0], 'utf-8'))) // 지금 쇼는 백업 폴더로
+    const show = openShow(await readFile(r.filePaths[0], 'utf-8'))
+    if (!edit.isOpen(Date.now())) return '편집 모드가 닫혀 가져오지 않았습니다. 다시 열고 해 주세요'
+    saveShowFile(showDir, show) // 지금 쇼는 백업 폴더로
   } catch (err) { return `가져오지 못했습니다: ${err instanceof Error ? err.message : err}` }
-  // 씬·조명이 통째로 바뀌므로 엔진을 새로 만들도록 다시 켠다(옛 값·페이더가 섞이지 않게). app.exit 는 will-quit 가 없어 직접 지움
+  return restart()
+}
+/** 씬·조명이 통째로 바뀌므로 엔진을 새로 만들도록 다시 켠다(옛 값·페이더가 섞이지 않게). app.exit 는 will-quit 가 없어 직접 지움 */
+function restart() {
+  setAutoInstall(false)
   lastState.clear()
   app.relaunch()
   app.exit(0)
@@ -455,10 +475,7 @@ api.backupList = () => listBackups(showDir)
 api.backupRestore = (name: string) => {
   if (!edit.isOpen(Date.now())) return '편집 모드에서만 할 수 있습니다'
   try { restoreBackup(showDir, String(name)) } catch (err) { return `되돌리지 못했습니다: ${err instanceof Error ? err.message : err}` }
-  lastState.clear()
-  app.relaunch()
-  app.exit(0)
-  return ''
+  return restart()
 }
 
 api.startSupport = (problem: unknown, names: unknown) => support.start(problem, names)
@@ -471,7 +488,7 @@ api.supportSave = async (names: unknown) => {
   const dst = await dialog.showSaveDialog({ title: '진단 파일 저장', defaultPath: `빛길 진단 ${new Date().toLocaleDateString('sv')}.json`, filters: [{ name: '진단 파일', extensions: ['json'] }] })
   if (dst.canceled || !dst.filePath) return ''
   try {
-    writeFileSync(dst.filePath, await support.file(names === true), 'utf-8')
+    await writeFile(dst.filePath, await support.file(names === true), 'utf-8')
     return `저장했습니다: ${dst.filePath}`
   } catch (err) { return `저장하지 못했습니다: ${err instanceof Error ? err.message : err}` }
 }
