@@ -114,13 +114,14 @@ function SoundControl({ sound }: { sound: number | null }) {
     let stop: (() => void) | null = null
     let dead = false
     let f = 1
-    startMic((rms) => {
+    startMic((rms, name) => {
       f = smooth(f, soundFactor(rms, cfg.current.sens, cfg.current.floor / 100))
-      send({ t: 'soundLevel', factor: f })
+      send({ t: 'soundLevel', factor: f, mic: { rms, ...cfg.current, name } })
     }).then((s) => (dead ? s() : (stop = s)), (err) => {
       if (dead) return // 그사이 이미 껐으면(다시 켠 것을 끄지 않게)
-      send({ t: 'sound', on: false })
-      setErr(`마이크를 열 수 없어 소리 반응을 껐습니다(${err instanceof Error ? err.message : String(err)})`)
+      const why = err instanceof Error ? err.message : String(err)
+      send({ t: 'sound', on: false, why })
+      setErr(`마이크를 열 수 없어 소리 반응을 껐습니다(${why})`)
     })
     return () => { dead = true; stop?.() }
   }, [on])

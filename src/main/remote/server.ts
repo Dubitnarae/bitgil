@@ -84,19 +84,21 @@ function readUrls(): string[] {
 export function startRemote(opts: {
   code: () => string
   state: () => PhoneState
-  run: (c: PhoneCmd) => void
+  run: (c: PhoneCmd, ip: string) => void
   /** 폰 설정 모드: PIN 이 맞으면 편집 모드를 연다 */
-  unlock: (pin: string) => boolean
+  unlock: (pin: string, ip: string) => boolean
   /** 폰 설정 모드 명령(JSON). 오류 문구를 돌려준다(빈 값 = 됨) */
-  setup: (cmd: unknown) => string
+  setup: (cmd: unknown, ip: string) => string
   /** 노트북 편집 모드가 열려 있는지(닫히면 PIN을 넣었던 기기 목록을 비운다) */
   editOpen: () => boolean
   /** 원격 전체 화면: 빛길 화면 파일 폴더(out/renderer)와, 화면이 부르는 기능(window.bitgil 의 이름 → 결과) */
   appDir: string
-  api: (name: string, args: unknown[], trusted: boolean) => unknown
+  api: (name: string, args: unknown[], trusted: boolean, ip: string) => unknown
   /** 씬 그림(JPEG data URL), 없으면 undefined */
   thumb?: (id: string) => string | undefined
   onError: (msg: string) => void
+  /** 붙음·끊김과 거절(상세 기록용). 넣은 코드·PIN 은 넘기지 않는다 */
+  seen?: (ip: string, what: string) => void
   /** 안 적으면 같은 Wi-Fi 에서 붙을 수 있는 8130. 적은 포트를 다른 프로그램이 쓰고 있으면 빈 포트로 연다 */
   port?: number
   host?: string
@@ -127,7 +129,7 @@ export function startRemote(opts: {
   /** PIN 검사. 잠긴 동안에는 ask 를 부르지도 않는다(부르면 맞는 PIN일 때 거절하면서도 편집 모드가 열려 버림) */
   const pinOk = async (ip: string, ask: () => unknown) => {
     const l = lockOf(pinLocks, ip), now = Date.now()
-    if (l.locked(now) || allPins.locked(now)) return false
+    if (l.locked(now) || allPins.locked(now)) { opts.seen?.(ip, 'PIN 잠김'); return false }
     const ok = (await ask()) === true
     if (!ok) allPins.check(false, now)
     return l.check(ok, now)
@@ -158,13 +160,15 @@ export function startRemote(opts: {
     }
     const refused = refuse(ip, url.searchParams.get('code') ?? '')
     if (refused) {
+      opts.seen?.(ip, refused === 429 ? '접속 코드 잠김' : url.searchParams.get('code') ? '접속 코드 틀림' : '접속 코드 없음')
       res.writeHead(refused)
       return res.end()
     }
     if (req.method === 'GET' && url.pathname === '/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
       clients.add(res)
-      req.on('close', () => clients.delete(res))
+      opts.seen?.(ip, '폰 화면 붙음')
+      req.on('close', () => { clients.delete(res); opts.seen?.(ip, '폰 화면 끊김') })
       return res.write(`data: ${JSON.stringify(opts.state())}\n\n`)
     }
     if (req.method === 'POST' && url.pathname === '/cmd') {
@@ -175,11 +179,11 @@ export function startRemote(opts: {
       const at = url.searchParams.get('at')
       if ((c === 'next' || c === 'prev') && at !== null) {
         const s = opts.state()
-        if (Number(at) !== s.cue || url.searchParams.get('name') !== s[c]) { res.writeHead(409); return res.end() }
+        if (Number(at) !== s.cue || url.searchParams.get('name') !== s[c]) { opts.seen?.(ip, `[${c}] 그사이 순서가 바뀌어 안 함`); res.writeHead(409); return res.end() }
       }
-      if (c === 'next' || c === 'prev' || c === 'default' || c === 'autoStop') opts.run({ c })
-      else if (c === 'blackout') opts.run({ c, on: url.searchParams.get('on') === '1' })
-      else if (c === 'master' && raw && Number.isFinite(v)) opts.run({ c, value: Math.max(0, Math.min(1, v / 100)) })
+      if (c === 'next' || c === 'prev' || c === 'default' || c === 'autoStop') opts.run({ c }, ip)
+      else if (c === 'blackout') opts.run({ c, on: url.searchParams.get('on') === '1' }, ip)
+      else if (c === 'master' && raw && Number.isFinite(v)) opts.run({ c, value: Math.max(0, Math.min(1, v / 100)) }, ip)
       else { res.writeHead(400); return res.end() }
       res.writeHead(204)
       return res.end()
@@ -194,9 +198,10 @@ export function startRemote(opts: {
     if (req.method === 'GET' && url.pathname === '/app-events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
       appClients.set(res, ip)
-      req.on('close', () => appClients.delete(res))
+      opts.seen?.(ip, '전체 화면 붙음')
+      req.on('close', () => { appClients.delete(res); opts.seen?.(ip, '전체 화면 끊김') })
       // 끊긴 사이에 바뀐 것을 모르고 옛 쇼·상태를 계속 보여 주지 않게, 붙을 때마다 지금 것을 보낸다
-      return res.write(event('show', JSON.stringify(opts.api('getShow', [], trusted(ip)))) + event('state', JSON.stringify(opts.api('getState', [], trusted(ip)))))
+      return res.write(event('show', JSON.stringify(opts.api('getShow', [], trusted(ip), ip))) + event('state', JSON.stringify(opts.api('getState', [], trusted(ip), ip))))
     }
     if (req.method === 'POST' && url.pathname.startsWith('/api/')) {
       const name = url.pathname.slice(5)
@@ -209,11 +214,11 @@ export function startRemote(opts: {
           const args = JSON.parse(body || '[]')
           if (!Array.isArray(args)) throw new Error()
           // 'PIN 사용' 켜기는 PIN 을 묻지 않는다. 틀린 횟수를 지우는 데 쓰이지 않게 잠금과 따로 둔다
-          if (name === 'pinEnabled' && args[0]) out = trusted(ip) && await opts.api(name, args, true)
+          if (name === 'pinEnabled' && args[0]) out = trusted(ip) && await opts.api(name, args, true, ip)
           else if (PIN_CALLS.includes(name)) {
-            out = await pinOk(ip, () => opts.api(name, args, trusted(ip)))
+            out = await pinOk(ip, () => opts.api(name, args, trusted(ip), ip))
             if (out === true && name !== 'pinEnabled') trustedIps.add(ip)
-          } else out = await opts.api(name, args, trusted(ip))
+          } else out = await opts.api(name, args, trusted(ip), ip)
         } catch (err) {
           res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
           return res.end(err instanceof Error ? err.message : '요청 형식이 이상합니다')
@@ -224,7 +229,7 @@ export function startRemote(opts: {
       return
     }
     if (req.method === 'POST' && url.pathname === '/unlock') {
-      void pinOk(ip, () => opts.unlock(url.searchParams.get('pin') ?? '')).then((ok) => {
+      void pinOk(ip, () => opts.unlock(url.searchParams.get('pin') ?? '', ip)).then((ok) => {
         if (ok) trustedIps.add(ip)
         res.writeHead(ok ? 204 : 403)
         res.end()
@@ -238,7 +243,7 @@ export function startRemote(opts: {
       req.on('end', () => {
         let err: string
         if (!trusted(ip)) err = '이 폰에서 PIN을 넣어 설정 모드를 열어 주세요'
-        else try { err = opts.setup(JSON.parse(body)) } catch { err = '명령 형식이 이상합니다' }
+        else try { err = opts.setup(JSON.parse(body), ip) } catch { err = '명령 형식이 이상합니다' }
         res.writeHead(err ? 400 : 204, { 'Content-Type': 'text/plain; charset=utf-8' })
         res.end(err)
       })

@@ -53,6 +53,8 @@ export async function openGate(o: {
   status: () => IeumStatus
   run: (action: string, params: Record<string, unknown>, by: IeumBy) => IeumResult
   fail: (err: unknown) => void
+  /** 부른 동작과 답, 거절한 요청(상세 기록용) */
+  seen?: (what: unknown) => void
 }) {
   const token = randomBytes(32).toString('base64url')
   const right = Buffer.from(`Bearer ${token}`)
@@ -69,18 +71,24 @@ export async function openGate(o: {
       parts.push(part)
       if ((size += part.length) > BODY) return
     }
-    const { action, params, by: rawBy } = JSON.parse(Buffer.concat(parts).toString('utf-8')) ?? {}
+    const { action, params, by } = JSON.parse(Buffer.concat(parts).toString('utf-8')) ?? {}
+    const result = decide(action, params, by)
+    o.seen?.({ action, params, by, result })
+    return result
+  }
+  function decide(action: unknown, params: unknown, rawBy: unknown): IeumResult {
     const by = byOf(rawBy)
     const found = o.status().actions.find((a) => a.id === action)
     if (!found || !by) return no('모르는 동작입니다.')
     if (by.role === 'viewer') return no('보기만 할 수 있는 역할입니다.')
     if (by.how === 'auto' && !found.auto) return no('사람이 눌러야 하는 동작입니다.')
     if (found.blocked) return no(found.blocked)
-    return o.run(found.id, params && typeof params === 'object' ? params : {}, by)
+    return o.run(found.id, params && typeof params === 'object' ? (params as Record<string, unknown>) : {}, by)
   }
 
   async function answer(req: IncomingMessage, res: ServerResponse) {
     const reply = (code: number, body: unknown) => {
+      if (code !== 200) o.seen?.({ refused: code, ...(body as object) })
       // 413: 다 읽지 않은 긴 글이 이어서 오지 않게 연결을 닫는다
       res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', ...(code === 413 && { Connection: 'close' }) })
       res.end(JSON.stringify(body))

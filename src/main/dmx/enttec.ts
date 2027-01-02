@@ -32,6 +32,8 @@ export class UsbDmxOutput implements DmxOutput {
   enabled = false
   path = ''
   error = ''
+  /** 마지막으로 찾아본 포트 목록(상세 기록용) */
+  found: PortInfo[] = []
   private port: SerialPort | null = null
   /** 여는 중인 포트 설정과 시작한 때. 멈춘 열기는 취소할 수 없고 되풀이하면 파일 읽기까지 막으므로 같은 포트는 겹쳐 열지 않는다 */
   private opening = new Map<string, number>()
@@ -94,7 +96,7 @@ export class UsbDmxOutput implements DmxOutput {
     if (this.port || since !== undefined) return
     this.opening.set(preferred, Date.now())
     try {
-      const path = pickPort(await listPorts(), preferred)
+      const path = pickPort((this.found = await listPorts()), preferred)
       const type = this.type
       if (!path) throw new Error(preferred ? `${preferred} 포트가 없습니다` : 'DMX 인터페이스를 찾지 못했습니다')
       // Pro 는 속도 값이 의미 없음. Open DMX 는 DMX 규격 그대로 250000bps, 8비트, 정지 비트 2

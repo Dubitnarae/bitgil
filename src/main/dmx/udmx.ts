@@ -96,9 +96,9 @@ export class UdmxOutput implements DmxOutput {
   static readonly BUSY_LIMIT_MS = 2000
   /** 드라이버 확인(최대 10초)까지 끝날 시간 */
   static readonly OPEN_LIMIT_MS = 12_000
-  private stalls = 0
+  stalls = 0
   stats = newStats()
-  private driver: DriverState = 'none'
+  driver: DriverState = 'none'
   private driverCheckedAt = 0
   /** 드라이버 상태 확인 방법(시험에서 바꿔 끼움) */
   check = checkDriver

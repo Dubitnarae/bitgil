@@ -167,6 +167,17 @@ export function SettingsPanel({ show, st, onClose, onPin }: { show: import('../.
       </div>
 
       <div className="group">
+      <h4>로그 수집</h4>
+      <label className="radio">
+        <input type="checkbox" checked={st.record.on} onChange={(e) => send({ t: 'record', on: e.target.checked })} />
+        켜기 — 조명 상태와 누른 것을 이 컴퓨터에 늘 기록해, 나중에 그날을 그대로 되살려 봄 (90일 보관, PIN·접속 코드는 안 적음)
+      </label>
+      <p className="hint">이음길·소리지기와 함께 켜지고 꺼집니다. 누르고 몇 초 뒤에 바뀝니다. 꺼도 이미 기록한 것은 남습니다
+        {st.record.error && <><br /><span style={{ color: '#ff6b6b' }}>{st.record.error}</span></>}
+      </p>
+      </div>
+
+      <div className="group">
       <h4>업데이트</h4>
       <p className="hint">지금 버전: <b>v{st.version}</b> · 마지막 확인: {st.update.lastCheck || '아직 없음'}{' '}
         <button onClick={() => send({ t: 'checkUpdate' })}>지금 확인</button>{st.update.text && <> · <b>{st.update.text}</b></>}</p>

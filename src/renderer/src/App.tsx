@@ -63,6 +63,11 @@ export default function App() {
   const said = st?.support?.chat.at(-1)
   useEffect(() => { if (said?.who === '원격 지원') setSupport(true) }, [said?.id])
 
+  // 상세 기록: 누를 때 무엇을 보고 있었는지. 빛길 노트북 화면만
+  useEffect(() => {
+    if (!window.bitgil.remote && !window.bitgil.supportView) send({ t: 'ui', ui: { selected, multi, view, fade, monitor, settings, ready, guide, support, dialog: pin, aim, venueDraft } })
+  }, [selected, multi, view, fade, monitor, settings, ready, guide, support, pin, aim, venueDraft])
+
   useEmergencyKeys(st?.blackout)
 
   if (!show || !st) return <div className="loading">불러오는 중…</div>

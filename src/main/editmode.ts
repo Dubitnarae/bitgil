@@ -29,7 +29,7 @@ export const canSetPinEnabled = (on: boolean, pin: string, pinHash: string) =>
 
 /** 편집 모드 타이머: 마지막 조작 뒤 10분이 지나면 저절로 닫힌다 */
 export class EditMode {
-  private until = 0
+  until = 0
   isOpen = (now: number) => now < this.until
   open = (now: number) => { this.until = now + EDIT_TIMEOUT_MS }
   close = () => { this.until = 0 }
@@ -66,6 +66,7 @@ export function allowedInOperation(c: Command, show: Show): boolean {
     case 'dmxTest':
     case 'outputOnStart':
     case 'ieumAuto':
+    case 'record':
     case 'autoUpdate':
     case 'pinEnabled':
     case 'remote':

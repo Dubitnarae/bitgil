@@ -329,6 +329,12 @@ export class Engine implements Side {
     return { live: clone(this.live), faders: { ...this.faders }, raised: { ...this.raised }, master: this.master, blackout: this.blackout, cue: this.liveCue }
   }
 
+  /** 상세 기록용: 쇼를 뺀 지금 상태 전부. 같은 쇼로 만든 엔진에 그대로 넣으면 같은 출력이 나온다(되살리기) */
+  internals(): Record<string, unknown> {
+    const { show: _show, types: _types, ...rest } = this
+    return rest
+  }
+
   /** 이어가기: 남겨 둔 상태를 바로 LIVE로(페이드 없음). 자동 진행은 이어가지 않는다(혼자 넘어가지 않게). 쓸 수 없는 파일이면 false */
   restore(raw: unknown): boolean {
     const s = cleanSnapshot(this.show, raw)

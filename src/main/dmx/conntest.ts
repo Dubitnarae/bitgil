@@ -26,6 +26,12 @@ export class ConnTest {
     return now - this.startedAt >= this.ms
   }
 
+  /** 상세 기록용: 지금까지의 진행 */
+  progress() {
+    const { startedAt, ms, wasOn, seen, curOff, maxOff, start } = this
+    return { startedAt, ms, wasOn, seen, curOff, maxOff, start }
+  }
+
   /** 결과 한 줄. error = 끝날 때의 출력 오류 문구(연결이 한 번도 안 됐을 때 이유로 보여줌) */
   report(now: number, error: string): string {
     const s = this.out.stats

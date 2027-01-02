@@ -12,8 +12,8 @@ export type Command =
   | { t: 'cancel' }
   | { t: 'blackout'; on: boolean }
   | { t: 'master'; value: number }
-  | { t: 'sound'; on: boolean } // 소리 반응 켜기/끄기(운영 모드에서도 가능)
-  | { t: 'soundLevel'; factor: number } // 화면이 마이크로 잰 밝기 배율(0~1), 초당 25번
+  | { t: 'sound'; on: boolean; why?: string } // why = 마이크를 못 열어 저절로 껐을 때의 오류(기록용). 소리 반응 켜기/끄기(운영 모드에서도 가능)
+  | { t: 'soundLevel'; factor: number; mic?: { rms: number; sens: number; floor: number; name: string } } // 화면이 마이크로 잰 밝기 배율(0~1), 초당 25번. mic 은 상세 기록에만
   | { t: 'effectRate'; value: number } // 효과 전체 속도 배율(0~3, 운영 모드에서도 가능)
   | { t: 'default' }
   | { t: 'defaultScene'; id: string } // 기본 조명으로 켤 씬 정하기(편집 모드)
@@ -47,6 +47,8 @@ export type Command =
   | { t: 'dmxTest'; secs: number } // 연결 시험(편집 모드). secs 0 = 지금 멈추고 결과 보기
   | { t: 'outputOnStart'; on: boolean }
   | { t: 'ieumAuto'; on: boolean } // 이음길 시간표가 씬을 저절로 바꾸게 할지(편집 모드)
+  | { t: 'record'; on: boolean } // 상세 기록(로그 수집) 켜고 끄기. 이음길·소리지기와 함께 바뀐다(편집 모드)
+  | { t: 'ui'; ui: unknown } // 노트북 화면이 지금 보이는 것을 알림. 상세 기록에만 쓰고 조명은 안 바뀐다
   | { t: 'autoUpdate'; on: boolean }
   | { t: 'pinEnabled'; on: boolean } // 편집 모드 PIN 사용(결과를 돌려줘야 해서 ipc 'edit:pinEnabled' 로 받는다)
   | { t: 'checkUpdate' } // 설정의 [지금 확인]

@@ -22,7 +22,7 @@ let light: ReturnType<typeof makeLight>
 beforeEach(() => {
   const scene = (s: typeof A, dimmer: number) => ({ ...s, fade_seconds: 0, values: { '1-12': { dimmer } } })
   const show: Show = { ...structuredClone(starter), scenes: [scene(A, 200), scene(B, 100)], default_scene: B.id, cuelist: [] }
-  now = { engine: new Engine(show), out: { enabled: true, connected: true }, editOpen: false, saveFailed: false, phoneFailed: false, autoScene: false }
+  now = { engine: new Engine(show), out: { enabled: true, connected: true }, editOpen: false, saveFailed: false, phoneFailed: false, autoScene: false, record: { on: true, error: '' } }
   notes = []
   light = makeLight(() => now, (t) => notes.push(t))
 })
@@ -92,6 +92,15 @@ describe('이음길에 내주는 상태와 동작', () => {
     now.editOpen = true
     expect(light.run('scene', { scene: A.id }, auto)).toMatchObject({ ok: false, text: expect.stringContaining('편집 모드') })
     expect(light.run('scene', { scene: A.id }, BY)).toMatchObject({ ok: true })
+  })
+
+  it('상세 기록이 되고 있는지 알린다', () => {
+    const record = () => light.status().metrics.find((m) => m.id === 'record')
+    expect(record()).toEqual({ id: 'record', label: '로그 수집', value: '기록 중' })
+    now.record = { on: true, error: '디스크가 가득 참' }
+    expect(record()!.value).toBe('쓰지 못함')
+    now.record.on = false
+    expect(record()!.value).toBe('꺼짐')
   })
 
   it('전체 밝기가 0%면 아직 어둡다고 알린다', () => {

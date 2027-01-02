@@ -15,8 +15,8 @@ export function soundFactor(rms: number, sens: number, floor: number): number {
 /** 빨리 밝아지고 천천히 어두워지게(박자에 튀지만 말 사이사이 깜빡이지 않게) */
 export const smooth = (prev: number, next: number) => prev + (next - prev) * (next > prev ? 0.6 : 0.12)
 
-/** 마이크를 열고 40ms 마다 onRms(0~1)를 부른다. 돌려준 함수로 멈춤. 마이크가 없거나 막히면 오류 */
-export async function startMic(onRms: (rms: number) => void): Promise<() => void> {
+/** 마이크를 열고 40ms 마다 onRms(크기 0~1, 마이크 이름)를 부른다. 돌려준 함수로 멈춤. 마이크가 없거나 막히면 오류 */
+export async function startMic(onRms: (rms: number, name: string) => void): Promise<() => void> {
   // 소리 크기를 그대로 재야 하므로 잡음 제거·자동 음량은 끈다
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
   const ctx = new AudioContext()
@@ -24,11 +24,12 @@ export async function startMic(onRms: (rms: number) => void): Promise<() => void
   an.fftSize = 1024
   ctx.createMediaStreamSource(stream).connect(an)
   const buf = new Float32Array(an.fftSize)
+  const name = stream.getAudioTracks()[0]?.label ?? ''
   const timer = setInterval(() => {
     an.getFloatTimeDomainData(buf)
     let s = 0
     for (const v of buf) s += v * v
-    onRms(Math.sqrt(s / buf.length))
+    onRms(Math.sqrt(s / buf.length), name)
   }, 40)
   return () => {
     clearInterval(timer)

@@ -19,6 +19,8 @@ import { cpus, release, totalmem } from 'node:os'
 import { PRESETS, resolveQuality } from './quality'
 import { checkNow, chooseUpdate, setAutoInstall, startUpdater, update } from './updater'
 import { makeErrorLog } from './errorlog'
+import { openRecord, writeSwitch } from './record'
+import { makeRecording } from './recording'
 import { openGate } from './ieum/gate'
 import { makeLight } from './ieum/light'
 import { makeSupport } from './support/support'
@@ -38,7 +40,22 @@ app.on('second-instance', () => {
 
 // 오류 로그: %APPDATA%\빛길\error.log (settings.json 과 같은 폴더)
 const errorFile = join(app.getPath('appData'), '빛길', 'error.log')
-const logError = makeErrorLog(errorFile)
+const writeError = makeErrorLog(errorFile)
+// 상세 기록(로그 수집): 그날 조명을 나중에 되살리기 위한 것. 적는 값은 docs/RECORD.md. 안 써져도 조명은 그대로 돈다
+const ieumDir = join(app.getPath('appData'), 'ieum')
+const rec = openRecord({
+  folder: join(app.getPath('appData'), '빛길', 'logs', 'detail'), shared: ieumDir, app: '빛길', version: app.getVersion(),
+  fail: (err) => writeError('상세 기록', err),
+  switched: (s) => { writeError('로그 수집', `${s.on ? '켜짐' : '꺼짐'} (${s.by ?? '누가 바꿨는지 모름'})`); recording.switched(s.on) }
+})
+const recording = makeRecording(rec)
+const logError = (what: string, err: unknown) => {
+  writeError(what, err)
+  rec.add('error', { what, text: err instanceof Error ? (err.stack ?? err.message) : String(err) })
+}
+const cores = cpus().length
+const memGB = totalmem() / 1024 ** 3
+rec.set({ pc: { installed: app.isPackaged, windows: release(), electron: process.versions.electron, cores, memGB: Math.round(memGB) } })
 
 // 사용자 쇼 파일은 문서\빛길\show.bitgil.json (없으면 시작 데이터로 시작, 처음 바뀔 때 저장)
 const showDir = join(app.getPath('documents'), '빛길')
@@ -46,6 +63,7 @@ const showDir = join(app.getPath('documents'), '빛길')
 const startNotes: string[] = []
 const startNote = (text: string, err?: unknown) => { startNotes.push(text); logError(text, err) }
 const engine = new Engine(loadShowFile(showDir, join(app.getAppPath(), 'data/starter-show.bitgil.json'), startNote))
+recording.show(engine.show)
 let saveError = ''
 let saveRetry: NodeJS.Timeout | undefined
 
@@ -67,6 +85,7 @@ function showChanged() {
   saveShow()
   win?.webContents.send('show', engine.show)
   pushRemote('show', JSON.stringify(engine.show))
+  recording.show(engine.show)
 }
 const output = new VirtualOutput() // 채널 모니터용, 항상 마지막 프레임을 기억
 const settings = loadSettings(startNote)
@@ -82,6 +101,7 @@ enttec.setEnabled(settings.outputOnStart)
 const lastState = makeLastState(join(app.getPath('appData'), '빛길', 'last-state.json'))
 const prevRun = lastState.load()
 const prevSnap = prevRun && cleanSnapshot(engine.show, prevRun.state)
+if (prevRun) rec.add('resume', prevRun)
 let resumeOffer = prevSnap && !isDark(prevSnap) ? prevRun : null
 setInterval(() => {
   try {
@@ -144,8 +164,13 @@ function setRemote(on: boolean) {
   if (on) remote = startRemote({ ...remoteParts('원격 화면'), code: () => settings.remoteCode, onError: (m) => { remoteError = m; console.error(m) } })
 }
 const remoteParts = (from: string) => ({
-  state: phoneState, run: phoneCmd, unlock: phoneUnlock, setup: phoneSetup, editOpen: () => edit.isOpen(Date.now()), appDir: join(__dirname, '../renderer'),
-  api: (name: string, args: unknown[], trusted: boolean) => remoteApi(name, args, trusted, from),
+  state: phoneState,
+  run: (c: PhoneCmd, ip: string) => recording.cmd(`폰 ${ip}`, c, () => phoneCmd(c)),
+  unlock: (pin: string, ip: string) => recording.api(`폰 ${ip}`, 'unlock', [], () => phoneUnlock(pin)),
+  setup: (c: unknown, ip: string) => recording.cmd(`폰 ${ip}`, c, () => phoneSetup(c)),
+  seen: (ip: string, what: string) => rec.add('remote', { from, ip, what }),
+  editOpen: () => edit.isOpen(Date.now()), appDir: join(__dirname, '../renderer'),
+  api: (name: string, args: unknown[], trusted: boolean, ip: string) => recording.api(`${from} ${ip}`, name, args, () => remoteApi(name, args, trusted, from)),
   thumb: (id: string) => engine.show.scenes.find((s) => s.id === id)?.thumb
 })
 // 이음길(방송실 통합 관제)이 자기 창 안에 여는 빛길 화면. 폰 원격과 달리 늘 열려 있지만 이 컴퓨터 안에서만, 켤 때마다 새 코드로
@@ -155,16 +180,21 @@ async function startIeum() {
   const code = randomBytes(24).toString('base64url')
   ieumScreen = startRemote({ ...remoteParts('이음길 화면'), code: () => code, host: '127.0.0.1', port: IEUM_PORT, onError: (m) => logError('이음길 화면', m) })
   const light = makeLight(
-    () => ({ engine, out: enttec, editOpen: edit.isOpen(Date.now()), saveFailed: !!saveError, phoneFailed: !!remoteError, autoScene: settings.ieumAuto }),
+    () => ({ engine, out: enttec, editOpen: edit.isOpen(Date.now()), saveFailed: !!saveError, phoneFailed: !!remoteError, autoScene: settings.ieumAuto, record: rec.state() }),
     (text) => { phoneNote = { text, at: Date.now() } }
   )
   ieumGate = await openGate({
-    folder: join(app.getPath('appData'), 'ieum', 'links'),
+    folder: join(ieumDir, 'links'),
     version: app.getVersion(),
     exe: app.isPackaged ? process.execPath : '',
     ui: `http://127.0.0.1:${await ieumScreen.port}/app/?code=${code}`,
-    status: () => light.status(),
+    status: () => {
+      const status = light.status()
+      rec.set({ 'ieum/status': status, 'ieum/askedAt': Date.now() })
+      return status
+    },
     run: (action, params, by) => light.run(action, params, by),
+    seen: (what) => rec.add('ieum', what),
     fail: (err) => logError('이음 창구', err)
   })
 }
@@ -239,7 +269,7 @@ function phoneCmd(c: PhoneCmd) {
     else if (c.c === 'autoStop') runCommand(engine, { t: 'autoCue', on: false }, Date.now())
     else if (c.c === 'master') runCommand(engine, { t: 'master', value: c.value }, Date.now())
     else runCommand(engine, { t: c.c === 'next' ? 'nextCue' : c.c === 'prev' ? 'prevCue' : 'default' }, Date.now())
-  } catch (err) { console.error(err) }
+  } catch (err) { console.error(err); return err instanceof Error ? err.message : String(err) }
 }
 setRemote(settings.remoteOn)
 startIeum().catch((err) => logError('이음 창구', err))
@@ -247,6 +277,7 @@ startIeum().catch((err) => logError('이음 창구', err))
 // DMX 출력 루프: 화면 그리기와 따로, 초당 40번(25ms) 일정하게 보낸다
 // 한 번 오류가 나도 루프는 계속 돈다(조명이 멈추지 않게). 오류 난 프레임만 건너뛰고 장비는 마지막 값을 유지.
 setInterval(() => {
+  const started = performance.now()
   try {
     engine.editing = edit.isOpen(Date.now())
     engine.tickAuto(Date.now())
@@ -259,12 +290,35 @@ setInterval(() => {
     // 계산이 안 되는 상태여도 블랙아웃은 나가야 한다
     if (engine.blackout) { const dark = new Uint8Array(512); output.send(dark); enttec.send(dark) }
   }
+  // 장비로 보낸 뒤에 적는다(기록이 이번 신호를 늦추지 않게)
+  try { recording.tick(started, engine, output.last, recordValues()) } catch (err) { logError('상세 기록', err) }
 }, 25)
+
+/** 엔진과 512채널 말고 상세 기록에 적을 지금 값. 비밀값은 여기서 뺀다 */
+function recordValues(): Record<string, unknown> {
+  const { pinHash, remoteCode: _code, ...open } = settings
+  const { ok, fail, maxRun, drops } = enttec.stats
+  return {
+    out: { type: enttec.type, enabled: enttec.enabled, connected: enttec.connected, port: enttec.path, error: enttec.error, found: serial.found, stalls: udmx.stalls, driver: udmx.driver },
+    'out/stats': [ok, fail, maxRun, drops],
+    conntest: connTest?.progress(),
+    'conntest/result': connTestResult,
+    settings: { ...open, pinSet: !!pinHash },
+    edit: [edit.isOpen(Date.now()), edit.until],
+    app: { saveError, startNotes, closing, awake: awake !== null, resume: resumeOffer?.at },
+    remote: { on: !!remote, error: remoteError, clients: remote?.clients() ?? 0, full: remote?.appClients() ?? 0, urls: lanUrls() },
+    ieum: { gate: !!ieumGate, screens: ieumScreen?.clients() ?? 0 },
+    phoneNote,
+    support: support.state(),
+    update,
+    quality: quality()
+  }
+}
 
 /** 편집 모드가 닫히면(직접 닫기·10분 경과) 연결 시험(나중에 출력이 저절로 꺼지지 않게)과 조명 찾기도 끝내고 원래 조명으로 돌아간다 */
 function endFind() { finishConnTest(Date.now()); if (engine.find) engine.setFind(Date.now(), null); engine.setChTest(null); engine.effectDraft = null }
 
-const quality = () => resolveQuality(settings.quality, cpus().length, totalmem() / 1024 ** 3)
+const quality = () => resolveQuality(settings.quality, cores, memGB)
 
 function buildState(): State {
   const now = Date.now()
@@ -310,7 +364,8 @@ function buildState(): State {
     saveError,
     startNote: startNotes.join(' '),
     version: app.getVersion(),
-    quality: { set: settings.quality, used: quality(), cores: cpus().length, memGB: Math.round(totalmem() / 1024 ** 3) },
+    quality: { set: settings.quality, used: quality(), cores, memGB: Math.round(memGB) },
+    record: switchError ? { ...rec.state(), error: switchError } : rec.state(),
     update: { text: update.text, notice: update.notice, on: settings.autoUpdate, lastCheck: settings.lastUpdateCheck }
   }
 }
@@ -333,9 +388,10 @@ const support = makeSupport({
     udmx_driver: await checkDriver().catch(String),
     error_log: (await readFile(errorFile, 'utf-8').catch(() => '')).slice(-64_000).split('\n').slice(-200)
   }),
-  run: (cmds) => cmds.forEach((c) => { touchEdit(c); runSend(c) }),
+  run: (cmds) => cmds.forEach((c) => { touchEdit(c); recording.cmd('원격 지원', c, () => runSend(c)) }),
   editOpen: () => edit.isOpen(Date.now()),
-  log: logError
+  log: logError,
+  seen: (what, input) => rec.add('support', { what, input })
 })
 app.on('will-quit', () => support.stop())
 
@@ -465,10 +521,11 @@ api.showImport = async () => {
   } catch (err) { return `가져오지 못했습니다: ${err instanceof Error ? err.message : err}` }
   return restart()
 }
-/** 씬·조명이 통째로 바뀌므로 엔진을 새로 만들도록 다시 켠다(옛 값·페이더가 섞이지 않게). app.exit 는 will-quit 가 없어 직접 지움 */
+/** 씬·조명이 통째로 바뀌므로 엔진을 새로 만들도록 다시 켠다(옛 값·페이더가 섞이지 않게). app.exit 는 will-quit 가 없어 직접 지우고 닫음 */
 function restart() {
   setAutoInstall(false)
   lastState.clear()
+  rec.close()
   app.relaunch()
   app.exit(0)
   return ''
@@ -499,13 +556,15 @@ api.supportSave = async (names: unknown) => {
 // 출력 중에 창을 닫으려 하면 화면 안에서 묻는다(창에 붙는 확인 창은 블랙아웃을 막는다). 답은 노트북에서만
 api.closeAnswer = (yes: unknown) => { closing = false; if (yes === true) win?.destroy() }
 
-/** 조작이 있으면 편집 모드 10분을 다시 센다. 마이크 값은 저절로 오므로 빼고, PIN 안 넣은 기기의 조작에는 부르지 않는다 */
-const touchEdit = (c: Command) => { if (c?.t !== 'soundLevel') edit.touch(Date.now()) }
-api.send = (c: Command) => { try { runSend(c) } catch (err) { console.error(err) } }
-/** 명령 하나 실행. 안 되면 오류를 던진다 */
-function runSend(c: Command): void {
+/** 조작이 있으면 편집 모드 10분을 다시 센다. 마이크 값과 화면 알림은 저절로 오므로 빼고, PIN 안 넣은 기기의 조작에는 부르지 않는다 */
+const touchEdit = (c: Command) => { if (c?.t !== 'soundLevel' && c?.t !== 'ui') edit.touch(Date.now()) }
+let switchError = ''
+/** 안 됐으면 이유(상세 기록에 남긴다. 화면은 보지 않는다) */
+api.send = (c: Command) => { try { return runSend(c) } catch (err) { console.error(err); return err instanceof Error ? err.message : String(err) } }
+/** 명령 하나 실행. 운영 모드라 막았으면 그 말을 돌려주고, 안 되면 오류를 던진다 */
+function runSend(c: Command): string | void {
   const now = Date.now()
-  if (!edit.isOpen(now) && !allowedInOperation(c, engine.show)) return console.warn('운영 모드라 막은 명령', c.t)
+  if (!edit.isOpen(now) && !allowedInOperation(c, engine.show)) { console.warn('운영 모드라 막은 명령', c.t); return '운영 모드라 막음' }
   if (c.t === 'output') { if (connTest) finishConnTest(now); enttec.setEnabled(c.on); return keepAwake() }
   if (c.t === 'dmxTest') return startConnTest(c.secs)
   if (c.t === 'dmxType' && !['pro', 'open', 'udmx'].includes(c.type)) return
@@ -519,6 +578,12 @@ function runSend(c: Command): void {
   if (c.t === 'resume') { if (c.on && resumeOffer) engine.restore(resumeOffer.state); resumeOffer = null; return }
   if (c.t === 'checkUpdate') return checkNow()
   if (c.t === 'updateChoice') { const skip = chooseUpdate(c.choice); if (skip) saveSettings({ ...settings, skipVersion: (settings.skipVersion = skip) }); return }
+  if (c.t === 'record') {
+    return void writeSwitch(ieumDir, !!c.on, '빛길').then(() => { switchError = '' }, (err) => {
+      switchError = `로그 수집을 바꾸지 못했습니다: ${err instanceof Error ? err.message : err}`
+      logError('로그 수집 바꾸기', err)
+    })
+  }
   if (c.t === 'ieumAuto') return saveSettings({ ...settings, ieumAuto: (settings.ieumAuto = !!c.on) })
   if (c.t === 'autoUpdate') { setAutoInstall(c.on); return saveSettings({ ...settings, autoUpdate: (settings.autoUpdate = c.on) }) }
   if (c.t === 'quality' && c.set !== 'auto' && !Object.hasOwn(PRESETS, c.set)) return
@@ -527,8 +592,8 @@ function runSend(c: Command): void {
   if (runCommand(engine, c, Date.now()) === 'showChanged') showChanged()
   if (c.t === 'faderMode') saveSettings({ ...settings, faderMode: (settings.faderMode = engine.faderMode) })
 }
-ipcMain.handle('api', (_e, name: string, ...args: unknown[]) => api[name]?.(...args))
-ipcMain.on('cmd', (_e, c: Command) => { touchEdit(c); api.send(c) })
+ipcMain.handle('api', (_e, name: string, ...args: unknown[]) => recording.api('노트북', name, args, () => api[name]?.(...args)))
+ipcMain.on('cmd', (_e, c: Command) => { touchEdit(c); recording.cmd('노트북', c, () => api.send(c)) })
 // 원격 전체 화면에서 부를 때. 파일 고르기 창이 뜨는 기능·드라이버 설치는 노트북 앞에서만(원격에서는 창이 노트북에 떠서 아무도 못 봄)
 const LOCAL_ONLY = ['udmxInstallDriver', 'xhdImport', 'xhdExport', 'showExport', 'showImport', 'backupRestore', 'startSupport', 'stopSupport', 'supportUrl', 'supportSay', 'supportAnswer', 'supportSave', 'closeAnswer']
 // 이 기기에서 PIN 을 넣어야 부를 수 있는 기능
@@ -574,6 +639,7 @@ app.whenReady().then(() => {
     }).then((r) => { asked = false; api.closeAnswer(r.response === 0) })
   })
   win.on('closed', () => (win = null))
+  win.on('session-end', () => rec.close()) // 빛길을 켜 둔 채 Windows 를 끄면 will-quit 가 오지 않는다
   // 화면 부분만 죽으면(그래픽 오류·메모리 부족) 다시 불러온다. 켜자마자 또 죽으면 끝없이 되풀이하지 않게 10초에 한 번만
   let reloadedAt = 0
   win.webContents.on('render-process-gone', (_e, d) => {
@@ -586,6 +652,8 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', () => app.quit())
+
+app.on('will-quit', () => rec.close()) // 다른 정리보다 나중에
 
 // 예상 못 한 오류는 로그에 남기고 계속 돈다(예배 중 꺼지지 않게).
 // 파일 맨 끝에 두는 이유: 위쪽 시작 준비가 실패하면 Electron 기본 오류 창이 그대로 뜨게.

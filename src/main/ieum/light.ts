@@ -14,6 +14,8 @@ export interface LightNow {
   phoneFailed: boolean
   /** 설정: 이음길 시간표가 씬을 저절로 바꿔도 되는지 */
   autoScene: boolean
+  /** 상세 기록 상태 */
+  record: { on: boolean; error: string }
 }
 
 export function makeLight(get: () => LightNow, note: (text: string) => void) {
@@ -54,7 +56,10 @@ export function makeLight(get: () => LightNow, note: (text: string) => void) {
         `전체 밝기 ${master}`,
         ...(s.editOpen ? ['편집 모드 열림'] : [])
       ].join(' · '),
-      metrics: [{ id: 'master', label: '전체 밝기', value: master, bar: e.master }],
+      metrics: [
+        { id: 'master', label: '전체 밝기', value: master, bar: e.master },
+        { id: 'record', label: '로그 수집', value: !s.record.on ? '꺼짐' : s.record.error ? '쓰지 못함' : '기록 중' }
+      ],
       alerts: list,
       actions: [
         {

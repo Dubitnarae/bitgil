@@ -42,6 +42,7 @@ export interface State {
     lastCheck: string // 마지막 확인 날
   }
   quality: { set: import('../../main/quality').QualitySetting; used: import('../../main/quality').Quality; cores: number; memGB: number }
+  record: { on: boolean; error: string } // 상세 기록(로그 수집)
   editMode: boolean // false = 운영 모드
   pinSet: boolean
   pinEnabled: boolean // false = PIN 없이 편집 모드가 열림

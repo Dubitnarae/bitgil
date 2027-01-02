@@ -103,6 +103,8 @@ export function makeSupport(opts: {
   run: (cmds: Proposal['cmds']) => void
   editOpen: () => boolean
   log: (what: string, err: unknown) => void
+  /** 원격 지원 쪽이 읽거나 부른 것, 거절한 것(상세 기록용) */
+  seen?: (what: string, input?: unknown) => void
   /** 쇼 파일을 두는 문서 폴더. 경로에 사람 이름이 있을 수 있어 '문서'로 바꿔 보낸다 */
   docs: string
   retryMs?: number
@@ -186,7 +188,7 @@ export function makeSupport(opts: {
     }
     const alive = () => now === s && Date.now() < s.until
     const given = (req.headers.authorization ?? '').replace(/^Bearer /, '')
-    if (!alive() || !timingSafeEqual(digest(given), digest(s.key))) return reply(401, { error: '열쇠가 맞지 않거나 지원이 끝났습니다' })
+    if (!alive() || !timingSafeEqual(digest(given), digest(s.key))) { opts.seen?.('열쇠가 맞지 않아 거절'); return reply(401, { error: '열쇠가 맞지 않거나 지원이 끝났습니다' }) }
     s.seenAt = Date.now()
     remember(s)
     try {
@@ -197,7 +199,7 @@ export function makeSupport(opts: {
         if (fresh) s.shownAt = Date.now()
         return reply(200, { state: maskState(opts.state(), cleaner(opts.show(), s.names, s.seen)), ...(fresh && { rev, show: maskShow(opts.show(), s.names) }) })
       }
-      if (req.method === 'GET') return reply(200, await report(s.names, s.seen))
+      if (req.method === 'GET') { opts.seen?.('상태 읽음'); return reply(200, await report(s.names, s.seen)) }
       if (req.method !== 'POST' || url.pathname !== '/support') return reply(405, { error: '보기만 됩니다' })
       const parts: Buffer[] = []
       let size = 0
@@ -207,6 +209,7 @@ export function makeSupport(opts: {
       }
       const body = JSON.parse(Buffer.concat(parts).toString('utf8'))
       if (!alive()) return reply(401, { error: '지원이 끝났습니다' }) // 글을 받는 사이에 끝났을 수 있다
+      opts.seen?.(String(body?.tool), body?.input)
       reply(200, { result: tool(s, body?.tool, body?.input) })
     } catch (e) { reply(400, { error: message(e) }) }
   }
