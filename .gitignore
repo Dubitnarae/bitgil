@@ -10,3 +10,6 @@ settings.json
 __pycache__/
 # 원격 지원용(빌드할 때 tools/get-cloudflared.mjs 가 해시를 확인하고 받음)
 vendor/cloudflared*
+
+# 이음길의 [로그 파일 수집]으로 받은 파일(사람 이름과 대화가 들어 있음)
+이음길_로그_*
